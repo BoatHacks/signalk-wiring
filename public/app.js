@@ -43,6 +43,7 @@ import { typeOptions, isCriticalType, typeCurrent } from './deviceTypes.js'
 import { suggestKind, mismatchText, conduitCurrentMix, conduitMixText } from './current.js'
 import { describeMeasured, describeGroup } from './measured.js'
 import { useLive } from './live.js'
+import { isStandalone } from './env.js'
 import { CalibrateDialog } from './calibrate.js'
 import { LiveLock, LiveReading, LiveBar } from './liveMarks.js'
 import { CONNECTOR_KINDS, CONNECTOR_GENDERS, connectorOptions, hasConnectorExtras } from './connectors.js'
@@ -2184,11 +2185,11 @@ function CircuitDetail ({ circuitId, onBack, onNotFound = () => {} }) {
 
       ${feedCables.length > 0 && html`
         <h3>Diagram</h3>
-        <div class="row-actions">
+        ${!isStandalone() && html`<div class="row-actions">
           <button class=${liveOn ? 'active' : ''} data-testid="diagram-live" onClick=${() => { setLiveOn((v) => !v); setLiveError(null) }}>
             ${liveOn ? 'Live: on' : 'Live'}
           </button>
-        </div>
+        </div>`}
         ${liveOn && html`<${LiveBar} live=${live} error=${live.error} />`}
         ${liveError && html`<div class="error-banner">${liveError}</div>`}
         <${DiagramView} cables=${[...feedCables, ...returnCables]} deviceNameById=${deviceNameById} deviceById=${deviceById}
@@ -2422,7 +2423,7 @@ function BatteryDetails ({ device, deviceNames }) {
       ${paths.map(([label, p]) => html`<div class="meta" key=${label}>${label}: <code>${p}</code></div>`)}
       ${isBattery && html`
         <div class="battery-live">
-          <button type="button" class=${liveOn ? 'active' : ''} data-testid="battery-live-toggle" onClick=${() => setLiveOn((v) => !v)}>${liveOn ? 'Live: on' : 'Live'}</button>
+          ${!isStandalone() && html`<button type="button" class=${liveOn ? 'active' : ''} data-testid="battery-live-toggle" onClick=${() => setLiveOn((v) => !v)}>${liveOn ? 'Live: on' : 'Live'}</button>`}
           ${liveOn && (() => {
             const info = live.info(device.id)
             const text = info && info.reading
@@ -2621,7 +2622,7 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
           <div class="row-actions">
             <button onClick=${() => setEditing(true)}>Edit</button>
             <button onClick=${duplicateDevice} data-testid="device-duplicate">Duplicate</button>
-            ${(device.role || 'consumer') === 'consumer' && device.status !== 'removed' && html`
+            ${!isStandalone() && (device.role || 'consumer') === 'consumer' && device.status !== 'removed' && html`
               <button onClick=${() => setCalibrating((v) => !v)} data-testid="calibrate-open">Calibrate load</button>
             `}
             ${device.status !== 'removed' && html`<button onClick=${removeDevice}>Remove</button>`}

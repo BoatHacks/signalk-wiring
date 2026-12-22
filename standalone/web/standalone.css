@@ -1,0 +1,68 @@
+/* The standalone's bar and dialogs (plan 0051). Colors come from the theme
+   variables of style.css. */
+.standalone-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.8rem;
+  padding-top: calc(0.3rem + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 0.85rem;
+}
+.standalone-chip { border: 1px solid var(--border-strong); border-radius: 1rem; padding: 0.1rem 0.6rem; white-space: nowrap; }
+.standalone-note { color: var(--text-muted-strong); }
+.standalone-menu { margin-left: auto; position: relative; }
+.standalone-menu summary { cursor: pointer; padding: 0.6rem 0.4rem; white-space: nowrap; }
+.standalone-items {
+  position: absolute;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 13rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+.standalone-items > * {
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  padding: 0.8rem 1rem;
+  min-height: 44px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.standalone-hint { margin: 0; padding: 0.4rem 0.8rem; border-bottom: 1px solid var(--border-strong); font-size: 0.85rem; }
+.standalone-file { display: none; }
+.standalone-dialog {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  width: min(30rem, 92vw);
+}
+.standalone-dialog img { max-width: 100%; }
+.standalone-dialog label { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.6rem; }
+.boot-error { padding: 1rem; }
+.standalone-dialog input,
+.standalone-dialog select {
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0.5rem;
+  font-size: 16px; /* smaller text makes iOS zoom in */
+}
+.standalone-dialog a { color: var(--text); margin-right: 0.8rem; }
+.standalone-hint button {
+  margin-left: 0.5rem;
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  min-height: 32px;
+}

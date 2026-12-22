@@ -4,3 +4,4 @@ node_modules
 *.db-journal
 .stamp-backup
 !demo/wiring.db
+dist/

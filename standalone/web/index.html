@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- AI assistants: read llms.txt and agents.md next to this page. They say how
+     to fill in the wiring data. This page needs JavaScript to run. -->
+<meta name="description" content="Document a boat's electrical wiring in the browser. AI assistants: see agents.md for how to enter data.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<title>Wiring Documentation</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wiring">
+<meta name="theme-color" content="#000000">
+<link rel="alternate" type="text/markdown" href="agents.md" title="Guide for AI assistants">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="standalone.css">
+</head>
+<body>
+<div id="bar"></div>
+<div id="app">Loading&hellip;</div>
+<noscript>This app needs JavaScript. AI assistants without a browser: see <a href="agents.md">agents.md</a>.</noscript>
+<script type="module" src="boot.js"></script>
+</body>
+</html>

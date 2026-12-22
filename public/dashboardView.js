@@ -9,6 +9,7 @@ import { useSettingsLoaded } from './settings.js'
 import { floorplanShown } from './floorplanSwitch.js'
 import { limitsFrom } from './cableCheckView.js'
 import { useLive } from './live.js'
+import { isStandalone } from './env.js'
 import { useHistory, sparkline, sparklinePath } from './history.js'
 import { LoadError } from './loadError.js'
 import {
@@ -288,7 +289,7 @@ function Batteries ({ cards, history, liveOn }) {
         </li>`)}
     </ul>
     ${anyMissing && html`<div class="meta" data-testid="battery-no-reading">Banks without a figure here have no live reading yet.</div>`}
-    ${!liveOn && html`<div class="meta">Live is off.</div>`}
+    ${!liveOn && !isStandalone() && html`<div class="meta">Live is off.</div>`}
     </div>`
 }
 
@@ -331,7 +332,7 @@ function liveStatus (liveOn, live) {
 export function DashboardTab () {
   const { loading, error, retry, data } = useDashboardData()
   const { settings, loaded } = useSettingsLoaded()
-  const [liveOn, setLiveOn] = useState(() => readLivePref())
+  const [liveOn, setLiveOn] = useState(() => !isStandalone() && readLivePref())
   const devices = (data && data.devices) || []
   const nameById = new Map(devices.map((d) => [d.id, d.name]))
   const extraPaths = dashboardPaths({ settings, live: null, devices })
@@ -346,7 +347,7 @@ export function DashboardTab () {
   const now = live.now
   const flows = ready ? liveFlows({ settings, live: live.live, devices, circuits: data.circuits, values, stamps, now }) : null
   const battery = ready ? batteryCards(devices, data.banks, live.live, values, stamps, now) : null
-  const history = useHistory(ready ? historyPaths(flows, battery.cards) : [], Boolean(ready))
+  const history = useHistory(ready ? historyPaths(flows, battery.cards) : [], Boolean(ready) && !isStandalone())
   const status = liveStatus(liveOn, live)
 
   const stats = ready ? dashboardStats(data) : null
@@ -365,13 +366,13 @@ export function DashboardTab () {
   return html`
     <div class="dashboard" data-testid="dashboard">
       <div class="dash-head">
-        <p class="meta">How the wiring stands, what needs attention and what the boat is doing now.</p>
-        <div class="dash-live">
+        <p class="meta">${isStandalone() ? 'How the wiring stands and what needs attention.' : 'How the wiring stands, what needs attention and what the boat is doing now.'}</p>
+        ${!isStandalone() && html`<div class="dash-live">
           <span class=${'dash-live-state ' + status.cls} data-testid="live-indicator" role="status"><i class="dash-dot"></i>${status.text}</span>
           <button type="button" class=${'dash-live-switch' + (liveOn ? ' active' : '')} data-testid="live-switch" aria-pressed=${liveOn} onClick=${toggleLive}>
             ${liveOn ? 'Turn live off' : 'Turn live on'}
           </button>
-        </div>
+        </div>`}
       </div>
       <${LoadError} message=${error} what="dashboard" onRetry=${retry} />
       ${(loading || !loaded) && !error && html`<div class="empty-state">Loading…</div>`}
@@ -402,7 +403,7 @@ export function DashboardTab () {
             <h2>Statistics</h2>
             <${Statistics} stats=${stats} />
           </section>`
-        const cards = order === 'live-first' ? [live1, batt, sw, check, stat] : [check, stat, live1, batt, sw]
+        const cards = isStandalone() ? [check, stat, batt] : order === 'live-first' ? [live1, batt, sw, check, stat] : [check, stat, live1, batt, sw]
         return html`<div class="dash-grid" data-order=${order}>${cards}</div>`
       })()}
     </div>`

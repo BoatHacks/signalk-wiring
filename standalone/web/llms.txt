@@ -1,0 +1,8 @@
+# Wiring Documentation
+
+> A web app that documents a boat's electrical wiring: devices, cables, circuits, conduits and schematics. It runs entirely in the browser; there is no server to send data to.
+
+To fill in wiring data for a user, read the guide first. It needs a browser that runs JavaScript with the app open.
+
+- [Guide for AI assistants](agents.md): how to read and write the data, record fields, order, examples.
+- [OpenAPI description](openapi.json): the same addresses as the SignalK plugin.

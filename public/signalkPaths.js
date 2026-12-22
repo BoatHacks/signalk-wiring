@@ -1,4 +1,5 @@
 import { html, useState, useEffect, useRef } from './vendor/preact-standalone.module.js'
+import { isStandalone } from './env.js'
 
 // Leaf paths of the vessel's data tree: nodes that carry a value. The
 // meta, sentBy and per-source sub-trees are bookkeeping, not paths.
@@ -47,7 +48,8 @@ export function useSignalkPaths () {
   useEffect(() => {
     if (cachedPaths) return
     let cancelled = false
-    fetch('/signalk/v1/api/vessels/self')
+    const request = isStandalone() ? Promise.resolve({ ok: false }) : fetch('/signalk/v1/api/vessels/self')
+    request
       .then((res) => (res.ok ? res.json() : null))
       .then((tree) => {
         if (!tree) return

@@ -231,6 +231,35 @@ file: its data is never replaced and the Floorplan tab is shown. The old
 ignored. The demo files themselves are in [demo/](demo/README.md) and are not
 part of the npm package.
 
+## Standalone version
+
+The web app also runs without a SignalK server, as a static site
+(<https://boathacks.github.io/signalk-wiring/>, once GitHub Pages is enabled).
+It opens with the fictional demo yacht. You can edit it, start an empty boat or
+open your own data, and download your work again. The plugin's own server code
+runs in the browser, on SQLite compiled to wasm, and nothing is sent anywhere.
+
+- **Keeping data.** It is stored in the browser. On iPhone and iPad, add the
+  page to the Home Screen (Share, Add to Home Screen): Safari can delete the
+  data of a site that has not been visited for a week. The installed app works
+  offline and has its own storage. Deleting the app or clearing website data
+  removes everything, so download a backup.
+- **Files.** Download gives a zip laid out like the plugin's data directory
+  (`wiring.db`, `attachments/`, `plans/`). Open accepts that zip or a bare
+  `wiring.db`. To bring data over from a server, stop the server first and copy
+  the files; a running server keeps recent changes in `wiring.db-wal`.
+- **Left out:** everything that needs live data (the Live view, switching,
+  calibration, path suggestions) and the Floorplan tab.
+- **AI assistants** can fill in the data for you in a browser they control.
+  They find instructions in [agents.md](standalone/web/agents.md), served with
+  the site. What an assistant reads there goes to its provider.
+
+To build it: `node scripts/build-standalone.js` writes `dist/`; serve that
+folder with any static web server (on localhost or HTTPS). The `pages` workflow
+builds and deploys it for each published release. Once, in the repository
+settings, set Pages to deploy from GitHub Actions and let the `github-pages`
+environment accept tags matching `v*`.
+
 ## Access & security
 
 Circuit/wire run/device **reads** are anonymous — same as SignalK's

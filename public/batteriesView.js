@@ -1,6 +1,7 @@
 import { html, useState, useEffect } from './vendor/preact-standalone.module.js'
 import { hashForState } from './router.js'
 import { useLive } from './live.js'
+import { isStandalone } from './env.js'
 import { useSort, SortControl } from './sortView.js'
 import { LoadError } from './loadError.js'
 import { bankReading, bankReadingInput } from './liveBattery.js'
@@ -103,10 +104,10 @@ export function BatteriesTab () {
   return html`
     <div>
       <p class="meta">One card per battery bank. Batteries joined by a link on a cable form a bank; a battery with no links is a bank of one.</p>
-      <div class="battery-live">
+      ${!isStandalone() && html`<div class="battery-live">
         <button type="button" class=${liveOn ? 'active' : ''} data-testid="batteries-live" onClick=${() => setLiveOn((v) => !v)}>${liveOn ? 'Live: on' : 'Live'}</button>
         ${liveOn && html`<span class="meta live-status" data-testid="live-status">${live.error ? live.error : !live.live ? 'Loading…' : live.connected ? 'Connected to the SignalK stream.' : 'Connecting to the SignalK stream…'}</span>`}
-      </div>
+      </div>`}
       ${cards.length > 1 && html`
         <div class="filter-bar">
           <${SortControl} sort=${sort} onChange=${setSort}

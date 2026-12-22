@@ -13,6 +13,7 @@ import { CablePopover } from './cablePopover.js'
 import { circuitsOfCable, cableTitle, CONDUCTOR_LABELS } from './cableForm.js'
 import { useSettings, wireRunInitialValues } from './settings.js'
 import { useLive } from './live.js'
+import { isStandalone } from './env.js'
 import { LiveLock, LiveReading, LiveBar } from './liveMarks.js'
 import { checkAll, liveAmpsByCircuit, wireMark, pathMidpoint } from './cableChecks.js'
 import { limitsFrom, CheckBadges, CheckPopover } from './cableCheckView.js'
@@ -1285,7 +1286,7 @@ function SchematicEditor ({ schematic, data, reload, onBack, onOpen, onError, re
           <option value="">Add zone…</option>
           ${Z.addableZones(zones, shapes).map((z) => html`<option value=${z.id} key=${z.id}>${z.name}</option>`)}
         </select>
-        <button type="button" class=${liveOn ? 'active' : ''} data-testid="schematic-live" onClick=${() => { setLiveOn((v) => !v); onError(null) }}>${liveOn ? 'Live: on' : 'Live'}</button>
+        ${!isStandalone() && html`<button type="button" class=${liveOn ? 'active' : ''} data-testid="schematic-live" onClick=${() => { setLiveOn((v) => !v); onError(null) }}>${liveOn ? 'Live: on' : 'Live'}</button>`}
         <button type="button" class=${snapOn ? 'active' : ''} data-testid="snap-toggle" aria-pressed=${snapOn ? 'true' : 'false'} title="Snap to a 16 unit grid. Hold Alt while dragging to flip it." onClick=${toggleSnap}>${snapOn ? 'Snap: on' : 'Snap'}</button>
         <button type="button" data-testid="auto-arrange" onClick=${autoArrange} disabled=${busy || boxes.length === 0}>${armed ? G.ARRANGE_ALL_LABEL : G.ARRANGE_LABEL}</button>
         <button type="button" onClick=${() => zoomAt(ZOOM_STEP)}>＋</button>

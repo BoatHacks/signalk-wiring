@@ -1,6 +1,7 @@
 import { html, useState, useEffect } from './vendor/preact-standalone.module.js'
 import { hashForState } from './router.js'
 import { useLive } from './live.js'
+import { isStandalone } from './env.js'
 import { LoadError } from './loadError.js'
 import { StatusBadge } from './statusBadge.js'
 import {
@@ -84,7 +85,7 @@ export function SolarTab () {
   return html`
     <div>
       <p class="meta">One card per solar array. Panels joined by a link on a cable form an array; a panel with no links is an array of one. The checks against the charge controller are advisory.</p>
-      ${paths.length > 0 && html`
+      ${!isStandalone() && paths.length > 0 && html`
         <div class="battery-live">
           <button type="button" class=${liveOn ? 'active' : ''} data-testid="solar-live" onClick=${() => setLiveOn((v) => !v)}>${liveOn ? 'Live: on' : 'Live'}</button>
           ${liveOn && html`<span class="meta live-status">${live.error ? live.error : live.connected ? 'Connected to the SignalK stream.' : 'Connecting to the SignalK stream…'}</span>`}
