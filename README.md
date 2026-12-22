@@ -234,7 +234,7 @@ part of the npm package.
 ## Standalone version
 
 The web app also runs without a SignalK server, as a static site
-(<https://boathacks.github.io/signalk-wiring/>, once GitHub Pages is enabled).
+(<https://boathacks.github.io/signalk-wiring/>).
 It opens with the fictional demo yacht. You can edit it, start an empty boat or
 open your own data, and download your work again. The plugin's own server code
 runs in the browser, on SQLite compiled to wasm, and nothing is sent anywhere.
@@ -256,9 +256,9 @@ runs in the browser, on SQLite compiled to wasm, and nothing is sent anywhere.
 
 To build it: `node scripts/build-standalone.js` writes `dist/`; serve that
 folder with any static web server (on localhost or HTTPS). The `pages` workflow
-builds and deploys it for each published release. Once, in the repository
-settings, set Pages to deploy from GitHub Actions and let the `github-pages`
-environment accept tags matching `v*`.
+builds and deploys it for each published release, and can be started by hand. A
+fork needs Pages set to deploy from GitHub Actions and the `github-pages`
+environment set to accept tags matching `v*`.
 
 ## Access & security
 

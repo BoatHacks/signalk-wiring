@@ -7,7 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- A standalone version for GitHub Pages or any static host (plan 0051): the web app without a SignalK server, with the plugin's own server code running in the browser. It opens with the demo yacht, keeps edits in the browser, and can start an empty boat, open a database or zip and download again. It installs as a web app (also on iPhone and iPad), works offline and carries a guide for AI assistants. Live features and the Floorplan tab are left out. Deployment needs GitHub Pages to be enabled.
+- A standalone version for GitHub Pages or any static host (plan 0051): the web app without a SignalK server, with the plugin's own server code running in the browser. It opens with the demo yacht, keeps edits in the browser, and can start an empty boat, open a database or zip and download again. It installs as a web app (also on iPhone and iPad), works offline and carries a guide for AI assistants. Live features and the Floorplan tab are left out.
 
 ### Changed
 
