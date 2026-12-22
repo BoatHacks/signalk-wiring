@@ -55,7 +55,7 @@ Files only reach servers through the main branch and only when
 you) and commit the manifest with them. `test/demoSource.test.js` fails when
 the committed manifest does not match the committed files.
 
-The database has schema version 20. The plugin migrates older databases up,
+The database has schema version 22. The plugin migrates older databases up,
 never down, so the demo server must run a plugin at least as new as the
 database (the version of the plugin that built it, or later).
 
