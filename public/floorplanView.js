@@ -33,6 +33,7 @@ import { deviceFacts, cableFacts, conduitFacts, busFacts } from './floorSelectio
 import { SelectionPanel, SelectionList } from './floorSelectionPanel.js'
 import { checkAll } from './cableChecks.js'
 import { limitsFrom } from './cableCheckView.js'
+import { framePoints, frameBox } from './floorFrame.js'
 import { splitOn, loadSplit, saveSplit, shownPlans, missingAxisOffer, loadPanel, savePanel, peekLine } from './floorplanSwitch.js'
 import { bundleRoutes, uncoveredPieces, bundleWidth } from './floorBundles.js'
 import { clusterMarkers, clusterRadius } from './floorCluster.js'
@@ -255,6 +256,17 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
 
   const imageUrl = `${ROUTES_BASE}/plans/${plan.id}/image`
   const cal = plan.calibration
+
+  // The view box around the wiring on this plan, or around the highlighted
+  // items; the whole drawing when there is neither (plan 0058).
+  const wiringBox = () => {
+    const rect = svgRef.current && svgRef.current.getBoundingClientRect()
+    const aspect = rect && rect.height > 0 ? rect.width / rect.height : 0
+    const box = (only) => frameBox(framePoints(plan, data, ctx.layers, only), size, aspect)
+    return (ctx.highlight && box(ctx.highlight)) || box(null) || { ...size }
+  }
+  // Framed once, when the drawing appears.
+  useLayoutEffect(() => { if (ready) setBox(wiringBox()) }, [ready])
 
   useEffect(() => {
     let cancelled = false
@@ -894,7 +906,8 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
       <div class="canvas-buttons">
         <button aria-label="Zoom in" title="Zoom in" onClick=${() => zoomAt(0.8)}>+</button>
         <button aria-label="Zoom out" title="Zoom out" onClick=${() => zoomAt(1.25)}>−</button>
-        <button onClick=${() => setBox({ ...size })}>Fit</button>
+        <button title="Fit the wiring" onClick=${() => setBox(wiringBox())}>Fit</button>
+        <button aria-label="Whole drawing" title="Whole drawing" onClick=${() => setBox({ ...size })}>All</button>
       </div>
       ${cal && !calibrating && (() => {
         const arrows = cornerArrows(cal, 18)
@@ -1250,7 +1263,18 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const focus = tool === 'select' || tool === 'route'
     ? focusSet({ deviceId, run: run && run.status !== 'removed' ? run : null, conduit, members }, wireRuns)
     : null
+  // What Fit frames while a circuit, cable, conduit or backbone is highlighted.
+  const highlightRuns = run && run.status !== 'removed' ? [run] : []
+  const highlight = members || highlightRuns.length || bus
+    ? {
+        deviceIds: new Set([...(members ? members.deviceIds : []), ...highlightRuns.flatMap((r) => [r.fromDeviceId, r.toDeviceId]), ...(bus ? (bus.taps || []).map((t) => t.deviceId) : [])].filter(Boolean)),
+        runIds: new Set([...(members ? members.runIds : []), ...highlightRuns.map((r) => r.id)]),
+        conduitIds: new Set(conduit ? [conduit.id] : []),
+        busIds: new Set(bus ? [bus.id] : [])
+      }
+    : null
   const ctx = {
+    highlight,
     layers, setLayers, focus,
     list, openList, closeList: () => setList(null), dragHandlers: dragHandlers.current,
     tool, deviceId, runId, conduitId, busId, members, waypointIndex,
