@@ -231,9 +231,10 @@ boat after every start. With the file in place, every time the plugin starts
 2. The working data is replaced by the demo: `wiring.db` and the `plans/` and
    `attachments/` folders are overwritten with copies of the demo ones. Edits
    made during the demo are gone at the next start. The first time, the existing
-   `wiring.db` is copied to `wiring.db.before-demo` and that copy is never
-   overwritten afterwards, so an accidental marker file does not cost your real
-   database. Without a `demo/wiring.db` (a server that has never reached GitHub)
+   `wiring.db`, `plans/` and `attachments/` are copied to `wiring.db.before-demo`,
+   `plans.before-demo/` and `attachments.before-demo/`, and those copies are
+   never overwritten afterwards, so an accidental marker file does not cost your
+   real data. Without a `demo/wiring.db` (a server that has never reached GitHub)
    the plugin starts with its current data and says so in the status.
 3. The Floorplan tab is hidden and the header says "demo mode, some features
    might not work as expected".
