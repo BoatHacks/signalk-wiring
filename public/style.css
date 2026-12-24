@@ -699,24 +699,6 @@ main:has(.cables-table) { max-width: none; }
 .device-marker .cluster-box { fill: var(--surface); fill-opacity: 0.95; stroke: var(--marker-distribution); stroke-width: 0.9; cursor: pointer; }
 .device-marker.cluster-marker.open .cluster-box { stroke: var(--link); }
 .device-marker .cluster-count { stroke: none; font-weight: 600; pointer-events: none; }
-.cluster-list {
-  position: absolute;
-  z-index: 5;
-  transform: translate(-50%, 12px);
-  max-width: min(260px, 80%);
-  max-height: 60%;
-  overflow-y: auto;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  padding: 8px 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
-  font-size: 13px;
-}
-.cluster-list ul { margin: 6px 0; padding-left: 18px; }
-.cluster-list.dragging { opacity: 0.25; pointer-events: none; }
-.cluster-list li { list-style: none; margin-left: -18px; }
 .drag-grip { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: middle; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--text-muted) 1.3px, transparent 1.8px) 0 0 / 5px 5px; }
 
 .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0 12px; }
@@ -996,9 +978,22 @@ main:has(.schematic-editor) { max-width: none; }
 .bundle-count { fill: var(--text); font-weight: 600; pointer-events: none; }
 .conduit-line.chosen { stroke: var(--accent); stroke-opacity: 0.5; }
 .more-link { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; }
-.bundle-list .link-button { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
-.bundle-list ul { list-style: none; padding-left: 0; }
-.bundle-list li { margin: 4px 0; }
+/* Plan 0057: the selection in the panel, and the cluster and bundle lists. */
+.selection-panel, .selection-list { background: var(--surface-alt); border: 1px solid var(--border-strong); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.selection-head { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.selection-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
+.selection-facts dt { color: var(--text-muted); }
+.selection-facts dd { margin: 0; overflow-wrap: anywhere; }
+.selection-panel .row-actions { margin: 0; }
+.selection-list ul { list-style: none; margin: 0; padding: 0; }
+.selection-list li { margin: 4px 0; }
+.selection-list > button { align-self: flex-start; }
+.selection-panel .link-button, .selection-list .link-button { background: none; border: 0; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.selection-panel a, .sheet-open, .selection-panel .check-section a { color: var(--link); }
+.selection-panel [data-testid="route-panel"] { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border-strong); padding-top: 6px; }
+.selection-panel summary { cursor: pointer; }
+.sheet-open { flex: none; font-size: 13px; }
+@media (max-width: 700px) { .selection-list .drag-grip, .selection-list .grip-hint { display: none; } }
 
 /* Device colors (plan 0030): hex text, native picker and Clear, plus the swatch on the device page. */
 .color-field { display: flex; flex-direction: column; gap: 4px; }

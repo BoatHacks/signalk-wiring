@@ -540,13 +540,14 @@ export function continuationMarks (points, plan, plans) {
 // ---- Keyboard --------------------------------------------------------------
 
 // What Escape does on the floorplan, one step per press, innermost first.
-// state: { tool, finishing, connectActive, waypointIndex, runId, conduitId, deviceId }
+// state: { tool, finishing, connectActive, waypointIndex, runId, conduitId, deviceId, listOpen }
 export function escapeStep (state) {
   if (state.finishing) return 'close-finish'
   if (state.tool === 'connect' && state.connectActive) return 'reset-connect'
   if (state.waypointIndex != null) return 'clear-waypoint'
   if (state.tool === 'route' && (state.runId || state.conduitId)) return 'clear-route-target'
-  if (state.tool === 'select') return state.deviceId ? 'clear-device' : null
+  if (state.tool === 'select') return state.deviceId || state.runId || state.conduitId || state.listOpen ? 'clear-selection' : null
+  if (state.listOpen) return 'close-list'
   return 'tool-select'
 }
 

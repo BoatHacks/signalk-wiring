@@ -12,7 +12,6 @@ import {
 import { hashForState } from './router.js'
 import { isTypingTarget, wireLineStyle, scaledDash, isDoubleTap, deviceHash } from './schematic.js'
 import { pickTarget } from './touchTargets.js'
-import { placePopover } from './popoverPlace.js'
 import { pinchStep, pinchView, DEAD_ZONE_PX } from './touchGestures.js'
 import { useUndo } from './undoBar.js'
 import { offerCableUndo } from './canvasRemoval.js'
@@ -30,10 +29,14 @@ import { visibleLabels, labelWidth, labelSide } from './floorLabels.js'
 import {
   loadLayers, saveLayers, toggleLayer, toggleRole, roleShown, rolesPresent, focusSet, LAYER_SWITCHES
 } from './floorLayers.js'
+import { deviceFacts, cableFacts, conduitFacts, busFacts } from './floorSelection.js'
+import { SelectionPanel, SelectionList } from './floorSelectionPanel.js'
+import { checkAll } from './cableChecks.js'
+import { limitsFrom } from './cableCheckView.js'
 import { splitOn, loadSplit, saveSplit, shownPlans, missingAxisOffer, loadPanel, savePanel, peekLine } from './floorplanSwitch.js'
 import { bundleRoutes, uncoveredPieces, bundleWidth } from './floorBundles.js'
 import { clusterMarkers, clusterRadius } from './floorCluster.js'
-import { placementBlock, isInside, childrenOf, contentsOf } from './enclosures.js'
+import { placementBlock, isInside, contentsOf } from './enclosures.js'
 
 const RESOURCE_BASE = '/signalk/v2/api/resources'
 const ROUTES_BASE = '/plugins/signalk-wiring'
@@ -232,9 +235,6 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
   const gesture = useRef(null) // a two-finger pan and zoom in progress (plan 0031)
   const lastTap = useRef(null) // the last tap on a device marker, for the double tap
   const [hoverId, setHoverId] = useState(null) // the device marker under the pointer
-  const [openBundle, setOpenBundle] = useState(null) // the selected bundle: { kind, key, ids, px }
-  const [openCluster, setOpenCluster] = useState(null) // the cluster whose device list is open: { id, ids, px }
-  const [listDrag, setListDrag] = useState(null) // a device being dragged out of the cluster list: its id
   const [viewPx, setViewPx] = useState({ width: 900, height: 400 }) // the canvas on screen, for clusters
   const ready = !!size
   // The canvas also changes size without a window resize (the split switch).
@@ -329,12 +329,11 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
     const hit = e.pointerType === 'touch' ? touchTargetAt(e) : null
     if (hit && hit.kind === 'cluster') {
       e.stopPropagation()
-      setOpenBundle(null)
-      setOpenCluster(openCluster && openCluster.id === hit.cluster.id ? null : { id: hit.cluster.id, ids: hit.cluster.ids, px: [hit.x, hit.y] })
+      pickCluster(hit.cluster)
       return
     }
     if (hit) { onMarkerDown(e, hit.target); return }
-    setOpenCluster(null); setOpenBundle(null); startDrag(e, null)
+    startDrag(e, null)
   }
 
   // A device is dragged out of a cluster list by its grip: the device follows the
@@ -346,20 +345,20 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
     let moved = false
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) <= CLICK_SLOP_PX) return
-      if (!moved) { moved = true; setListDrag(id) }
+      moved = true
       setGhost({ kind: 'device', key: id, px: toDrawing(ev) })
     }
     const end = (ev, drop) => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
-      setGhost(null); setListDrag(null)
+      setGhost(null)
       if (!drop || !moved || !svgRef.current) return
       const r = svgRef.current.getBoundingClientRect()
       if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return
       const [a, b] = metersAt(ev)
       actions.moveDevice(id, plan.view, a, b)
-      setOpenCluster(null)
+      ctx.closeList()
     }
     const up = (ev) => end(ev, true)
     const cancel = (ev) => end(ev, false)
@@ -368,21 +367,8 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
     window.addEventListener('pointercancel', cancel)
   }
 
-  // Where a list opened at a drawing point goes: fully inside the canvas and
-  // clear of the finger (plan 0031). The anchor is mapped to pixels of the wrap
-  // around the canvas; the list height is estimated from its row count.
-  const listStyle = (px, rows) => {
-    const svg = svgRef.current
-    const wrap = svg && svg.parentElement
-    if (!svg || !wrap) return { left: '0px', top: '0px' }
-    const pt = svg.createSVGPoint()
-    pt.x = px[0]; pt.y = px[1]
-    const s = pt.matrixTransform(svg.getScreenCTM())
-    const w = wrap.getBoundingClientRect()
-    const vp = { width: w.width, height: w.height }
-    const at = placePopover({ x: s.x - w.left, y: s.y - w.top }, { width: Math.min(260, vp.width * 0.8), height: 90 + 22 * rows }, vp, 8)
-    return { left: at.left + 'px', top: at.top + 'px', transform: 'none', maxWidth: Math.min(at.maxWidth, 260) + 'px', maxHeight: at.maxHeight + 'px' }
-  }
+  // The panel's cluster list drags its devices onto this plan.
+  ctx.dragHandlers.set(plan.id, startListDrag)
 
   // The marker, waypoint or cluster whose hit area holds this press, if any.
   const touchTargetAt = (e) => {
@@ -508,20 +494,27 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
       actions.placeDevice(plan.view, a, b)
     } else if (ctx.tool === 'route') {
       // With no wire run or conduit chosen, the first cable or conduit clicked is chosen.
-      if (!ctx.runId && !ctx.conduitId && !ctx.busId) {
-        const lines = [...runLines.map((l) => ({ id: l.id, kind: 'run', pts: l.pts })), ...conduitLines.map((l) => ({ id: l.id, kind: 'conduit', pts: l.pts })), ...busLines.map((l) => ({ id: l.id, kind: 'bus', pts: l.pts }))]
-        const hit = nearestLine(toDrawing(e), lines, (e.pointerType === 'touch' ? 22 : 8) / pxPerUnit)
-        if (hit) { if (hit.kind === 'run') actions.selectRun(hit.id); else if (hit.kind === 'bus') actions.selectBus(hit.id); else actions.selectConduit(hit.id); return }
-      }
+      if (!ctx.runId && !ctx.conduitId && !ctx.busId && pickLineAt(e)) return
       const [a, b] = metersAt(e)
       actions.addWaypoint(plan.view, a, b)
     } else if (ctx.tool === 'connect') {
       const [a, b] = metersAt(e)
       actions.connectWaypoint(plan.view, a, b)
-    } else {
+    } else if (!(ctx.tool === 'select' && pickLineAt(e))) {
       actions.clearSelection()
     }
   }
+
+  // Selects the cable, conduit or backbone line at a press, if there is one.
+  const pickLineAt = (e) => {
+    const lines = [...runLines.map((l) => ({ id: l.id, kind: 'run', pts: l.pts })), ...conduitLines.map((l) => ({ id: l.id, kind: 'conduit', pts: l.pts })), ...busLines.map((l) => ({ id: l.id, kind: 'bus', pts: l.pts }))]
+    const hit = nearestLine(toDrawing(e), lines, (e.pointerType === 'touch' ? 22 : 8) / pxPerUnit)
+    if (!hit) return false
+    if (hit.kind === 'run') actions.selectRun(hit.id); else if (hit.kind === 'bus') actions.selectBus(hit.id); else actions.selectConduit(hit.id)
+    return true
+  }
+  const listHere = ctx.list && ctx.list.planId === plan.id ? ctx.list : null
+  const pickCluster = (c) => ctx.openList(listHere && listHere.key === c.id ? null : { type: 'cluster', planId: plan.id, key: c.id, ids: c.ids })
 
   const stopCalibrating = () => { onCalibrate(false); setClicks([]) }
 
@@ -668,13 +661,10 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
   }
 
   const bundleMark = (b, kind) => {
-    const chosen = !!openBundle && openBundle.key === b.key
+    const chosen = !!listHere && listHere.key === b.key
     const isFaded = focus && !b.ids.some((id) => (kind === 'run' ? focus.runIds : focus.conduitIds).has(id))
     const width = kind === 'run' ? bundleWidth(unit, b.count, 0.7, 0.3, 2.2) : bundleWidth(unit, b.count, 1.9, 0.4, 3.6)
-    const pick = () => {
-      setOpenCluster(null)
-      setOpenBundle(chosen ? null : { kind, key: b.key, ids: b.ids, px: b.mid })
-    }
+    const pick = () => ctx.openList(chosen ? null : { type: 'bundle', kind, planId: plan.id, key: b.key, ids: b.ids })
     return html`
       <g key=${b.key} class="bundle ${kind} ${chosen ? 'chosen' : ''} ${isFaded ? 'faded' : ''}" data-testid="bundle"
         onPointerDown=${(e) => e.stopPropagation()} onClick=${pick}>
@@ -728,11 +718,7 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
   }
   const runBundles = bundled(runLines)
   const conduitBundles = bundled(conduitLines)
-  const namesById = new Map(data.devices.map((d) => [d.id, d.name]))
-  const bundleMembers = (kind, ids) => ids.map((id) => (kind === 'run'
-    ? { id, name: cableName(data.wireRuns.find((r) => r.id === id) || { id }, namesById) }
-    : { id, name: (data.conduitsById.get(id) || {}).name || id }))
-  const bundleChosen = (kind, id) => !!openBundle && openBundle.kind === kind && openBundle.ids.includes(id)
+  const bundleChosen = (kind, id) => !!listHere && listHere.type === 'bundle' && listHere.kind === kind && listHere.ids.includes(id)
 
   return html`
     <div class="floorplan">
@@ -859,9 +845,9 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
           const cx = c.x / pxPerUnit
           const cy = c.y / pxPerUnit
           return html`
-            <g key=${c.id} class="device-marker cluster-marker ${openCluster && openCluster.id === c.id ? 'open' : ''} ${focus ? 'faded' : ''}" data-testid="cluster-marker"
+            <g key=${c.id} class="device-marker cluster-marker ${listHere && listHere.key === c.id ? 'open' : ''} ${focus ? 'faded' : ''}" data-testid="cluster-marker"
               onPointerDown=${(e) => e.stopPropagation()}
-              onClick=${() => { setOpenBundle(null); setOpenCluster(openCluster && openCluster.id === c.id ? null : { id: c.id, ids: c.ids, px: [cx, cy] }) }}>
+              onClick=${() => pickCluster(c)}>
               <rect class="cluster-box" x=${cx - unit * 1.5} y=${cy - unit * 1.5} width=${unit * 3} height=${unit * 3} rx=${unit * 1.5} />
               <text class="cluster-count" data-testid="cluster-count" x=${cx} y=${cy + unit * 0.7} font-size=${unit * 2} text-anchor="middle">${c.ids.length}</text>
               <title>${c.ids.length} devices, click to list them</title>
@@ -910,32 +896,6 @@ function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSav
         <button aria-label="Zoom out" title="Zoom out" onClick=${() => zoomAt(1.25)}>−</button>
         <button onClick=${() => setBox({ ...size })}>Fit</button>
       </div>
-      ${openCluster && html`
-        <div class="cluster-list ${listDrag ? 'dragging' : ''}" data-testid="cluster-list"
-          style=${listStyle(openCluster.px, openCluster.ids.length)}>
-          <strong>${openCluster.ids.length} devices here</strong>
-          <span class="meta">Drag a grip onto the plan to move that device.</span>
-          <ul>
-            ${openCluster.ids.map((id) => html`
-              <li key=${id}><span class="drag-grip" data-testid="cluster-drag" title="Drag onto the plan to move this device"
-                onPointerDown=${(e) => startListDrag(e, id)}></span><a href=${hashForState({ tab: 'devices', id })} data-testid="cluster-device-link">${(data.devicesById.get(id) || {}).name || id}</a></li>
-            `)}
-          </ul>
-          <button onClick=${() => setOpenCluster(null)}>Close</button>
-        </div>
-      `}
-      ${openBundle && html`
-        <div class="cluster-list bundle-list" data-testid="bundle-list"
-          style=${listStyle(openBundle.px, openBundle.ids.length)}>
-          <strong>${openBundle.ids.length} ${openBundle.kind === 'run' ? 'cables' : 'conduits'} along this stretch</strong>
-          <ul>
-            ${bundleMembers(openBundle.kind, openBundle.ids).map((m) => html`
-              <li key=${m.id}><button class="link-button" data-testid="bundle-member" onClick=${() => { openBundle.kind === 'run' ? actions.selectRun(m.id) : actions.selectConduit(m.id); setOpenBundle(null) }}>${m.name}</button></li>
-            `)}
-          </ul>
-          <button onClick=${() => setOpenBundle(null)}>Close</button>
-        </div>
-      `}
       ${cal && !calibrating && (() => {
         const arrows = cornerArrows(cal, 18)
         const poly = (a) => a.head.map((p) => p.join(',')).join(' ')
@@ -973,16 +933,16 @@ function Select({ label, value, onChange, options }) {
 }
 
 function useFloorplanData (reloadKey, onError) {
-  const [state, setState] = useState({ loading: true, plans: [], devices: [], circuits: [], wireRuns: [], conduits: [], backbones: [] })
+  const [state, setState] = useState({ loading: true, plans: [], devices: [], circuits: [], wireRuns: [], conduits: [], backbones: [], zones: [] })
 
   useEffect(() => {
     let cancelled = false
     Promise.all([
       fetchList('wiringPlans'), fetchList('wiringDevices'),
-      fetchList('wiringCircuits'), fetchList('wiringWireRuns'), fetchList('wiringConduits'), fetchList('wiringBackbones')
+      fetchList('wiringCircuits'), fetchList('wiringWireRuns'), fetchList('wiringConduits'), fetchList('wiringBackbones'), fetchList('wiringZones')
     ])
-      .then(([plans, devices, circuits, wireRuns, conduits, backbones]) => {
-        if (!cancelled) setState({ loading: false, plans, devices, circuits, wireRuns, conduits, backbones })
+      .then(([plans, devices, circuits, wireRuns, conduits, backbones, zones]) => {
+        if (!cancelled) setState({ loading: false, plans, devices, circuits, wireRuns, conduits, backbones, zones })
       })
       .catch((err) => { if (!cancelled) { setState((s) => ({ ...s, loading: false })); onError(err.message) } })
     return () => { cancelled = true }
@@ -1000,7 +960,7 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const [notice, setNotice] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((k) => k + 1)
-  const { loading, plans, devices, circuits, wireRuns, conduits, backbones } = useFloorplanData(reloadKey, setError)
+  const { loading, plans, devices, circuits, wireRuns, conduits, backbones, zones } = useFloorplanData(reloadKey, setError)
 
   const [topId, setTopId] = useState(null)
   const [sideId, setSideId] = useState(null)
@@ -1012,6 +972,9 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const [panelForced, setPanelForced] = useState(false) // a tool opened a closed panel
   const [sheetOpen, setSheetOpen] = useState(false) // the phone's bottom sheet
   const [calibratingId, setCalibratingId] = useState(null)
+  const [list, setList] = useState(null) // the open cluster or bundle list (plan 0057)
+  const [selectionForced, setSelectionForced] = useState(false) // a selection opened a closed panel
+  const dragHandlers = useRef(new Map()) // by plan id, from the panes
   const workspaceRef = useRef(null)
   const [workspaceTop, setWorkspaceTop] = useState(0)
   const [tool, setTool] = useState('select')
@@ -1150,6 +1113,19 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     return points.length ? points[points.length - 1] : null
   }
 
+  // One cable, conduit or backbone at a time; in Select also no device then.
+  const selectLine = (kind, id) => {
+    setRunId(kind === 'run' ? id : null)
+    setConduitId(kind === 'conduit' ? id : null)
+    setBusId(kind === 'bus' ? id : null)
+    setWaypointIndex(null)
+    if (id && tool === 'select') setDeviceId(null)
+  }
+  const openList = (next) => {
+    if (next && tool === 'select') { setDeviceId(null); selectLine(null, null) }
+    setList(next)
+  }
+
   const actions = {
     placeDevice: (view, a, b) => {
       const device = devicesById.get(deviceId)
@@ -1201,6 +1177,8 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
       setHint(null)
       setDeviceId(id)
       setWaypointIndex(null)
+      if (tool === 'select') { setRunId(null); setConduitId(null); setBusId(null) }
+      setList(null)
     },
     goToPlan: (id) => {
       const target = plans.find((p) => p.id === id)
@@ -1228,10 +1206,13 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
       setConnect((s) => connectAddWaypoint(s, waypointFromClick(previous, view, a, b)))
     },
     selectWaypoint: (index) => { setWaypointIndex(index); if (tool !== 'place') setDeviceId(null) },
-    selectRun: (id) => { setRunId(id); setConduitId(null); setBusId(null); setWaypointIndex(null) },
-    selectConduit: (id) => { setConduitId(id); setRunId(null); setBusId(null); setWaypointIndex(null) },
-    selectBus: (id) => { setBusId(id); setRunId(null); setConduitId(null); setWaypointIndex(null) },
-    clearSelection: () => { setDeviceId(null); setWaypointIndex(null) }
+    selectRun: (id) => { selectLine('run', id); setList(null) },
+    selectConduit: (id) => { selectLine('conduit', id); setList(null) },
+    selectBus: (id) => { selectLine('bus', id); setList(null) },
+    clearSelection: () => {
+      setDeviceId(null); setWaypointIndex(null); setList(null)
+      if (tool === 'select') selectLine(null, null)
+    }
   }
 
   // ---- Connect tool ----
@@ -1251,7 +1232,7 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const connectLengthUnit = settings.defaultLengthUnit || 'm'
   const connectLength = connect.waypoints.length ? measureConnection(connect.waypoints) : null
   const resetConnect = () => { setConnect(initialConnect()); setFinishing(null) }
-  const chooseTool = (id) => { setTool(id); setError(null); setPlaceOffer(null); setPanelForced(id !== 'select'); if (id !== 'connect') resetConnect() }
+  const chooseTool = (id) => { setTool(id); setError(null); setPlaceOffer(null); setPanelForced(id !== 'select'); setList(null); if (id !== 'connect') resetConnect() }
   const connectNames = Object.fromEntries(devices.map((d) => [d.id, d.name]))
 
   const createConnected = async (payload, id, withLength) => {
@@ -1271,6 +1252,7 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     : null
   const ctx = {
     layers, setLayers, focus,
+    list, openList, closeList: () => setList(null), dragHandlers: dragHandlers.current,
     tool, deviceId, runId, conduitId, busId, members, waypointIndex,
     run: run && run.status !== 'removed' ? run : null,
     connect: connecting ? connect : null,
@@ -1313,6 +1295,11 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     const top = Math.round(el.getBoundingClientRect().top + window.scrollY)
     if (top !== workspaceTop) setWorkspaceTop(top)
   })
+  // A list belongs to a plan on screen.
+  useEffect(() => { if (list && !panes.some((p) => p.id === list.planId)) setList(null) }, [list, panes.map((p) => p.id).join()])
+  const selecting = tool === 'select' || tool === 'route' || tool === 'place'
+  const selectionKey = selecting ? [list && list.key, deviceId, tool !== 'place' && runId, tool !== 'place' && conduitId, tool !== 'place' && busId].filter(Boolean).join() : ''
+  useEffect(() => { if (selectionKey) setSelectionForced(true) }, [selectionKey])
   // The finish form of Connect needs room.
   useEffect(() => { if (finishing) setSheetOpen(true) }, [!!finishing])
 
@@ -1324,7 +1311,8 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
       if (e.key === 'Escape') {
         const step = escapeStep({
           tool, finishing, waypointIndex, runId, conduitId: conduitId || busId, deviceId,
-          connectActive: !!(connect.fromId || connect.toId || connect.waypoints.length)
+          connectActive: !!(connect.fromId || connect.toId || connect.waypoints.length),
+          listOpen: !!list
         })
         if (!step) return
         e.preventDefault()
@@ -1332,7 +1320,8 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
         else if (step === 'reset-connect') resetConnect()
         else if (step === 'clear-waypoint') setWaypointIndex(null)
         else if (step === 'clear-route-target') { setRunId(null); setConduitId(null); setBusId(null); setHint(null) }
-        else if (step === 'clear-device') setDeviceId(null)
+        else if (step === 'clear-selection') actions.clearSelection()
+        else if (step === 'close-list') setList(null)
         else chooseTool('select')
       } else if (e.key === 'Delete') {
         const selected = deviceId ? devicesById.get(deviceId) : null
@@ -1380,12 +1369,13 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     (placeOffer.view === 'side' ? sidePlan : topPlan) ? devicesById.get(deviceId) : null
 
   const narrow = windowWidth <= 700
-  const panelShown = narrow || panelForced || panelStored !== 'closed'
+  const panelShown = narrow || panelForced || (selectionForced && !!selectionKey) || panelStored !== 'closed'
   const togglePanel = () => {
     const open = !panelShown
     savePanel(open)
     setPanelStored(open ? 'open' : 'closed')
     setPanelForced(false)
+    setSelectionForced(false)
   }
   const calibrate = (plan, on) => {
     setError(null)
@@ -1399,9 +1389,30 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     : conduit ? conduit.name
       : bus ? bus.name
         : deviceId && devicesById.get(deviceId) ? devicesById.get(deviceId).name : null
+  const chosenDevice = selecting && deviceId ? devicesById.get(deviceId) : null
+  const lineSelection = tool === 'select' || tool === 'route'
+  const zonesById = new Map(zones.map((z) => [z.id, z]))
+  const checkResult = lineSelection && run
+    ? checkAll({ cables: wireRuns, circuits, devices, conduits, limits: limitsFrom(settings) }).get(run.id) || null
+    : null
+  const picks = []
+  if (lineSelection && run) picks.push({ facts: cableFacts(run, { devicesById, conduits, measured, result: checkResult }), result: checkResult })
+  if (lineSelection && conduit) picks.push({ facts: conduitFacts(conduit, { wireRuns, devicesById, measured: conduitMeasured }) })
+  if (lineSelection && bus) picks.push({ facts: busFacts(bus, { measured: busMeasured }) })
+  if (chosenDevice) picks.push({ facts: deviceFacts(chosenDevice, { devices, circuits, wireRuns, zonesById }), device: chosenDevice })
+  const listItems = list ? list.ids.map((id) => ({
+    id,
+    name: list.type === 'cluster' ? (devicesById.get(id) || {}).name || id
+      : list.kind === 'run' ? cableName(wireRuns.find((r) => r.id === id) || { id }, deviceNameById)
+        : (conduitsById.get(id) || {}).name || id
+  })) : []
+  const pickFromList = (id) => {
+    if (list.type === 'cluster') { setDeviceId(id); setWaypointIndex(null); return }
+    selectLine(list.kind, id)
+  }
   const barText = offerDevice
     ? `The ${placeOffer.axis} of ${offerDevice.name} is not set yet.`
-    : peekLine({ tool, selected: selectedName, connectHint: connecting ? connectHint(connect, connectNames) : '' })
+    : peekLine({ tool, selected: selectedName, listed: list ? listItems.length : 0, connectHint: connecting ? connectHint(connect, connectNames) : '' })
   const toolName = TOOLS.find(([id]) => id === tool)[1]
   const newPlanForm = () => html`<${NewPlanForm} onCreated=${(id) => {
     const created = { id }
@@ -1457,8 +1468,46 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
                   ${placeOptions.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
                 </select>`}`
               : html`<span class="sheet-text" onClick=${() => setSheetOpen((v) => !v)}>${sheetOpen ? '' : barText}</span>`}
+            ${!sheetOpen && tool !== 'place' && picks.length > 0 && html`<a class="sheet-open" data-testid="sheet-open" href=${picks[0].facts.open.hash}>Open</a>`}
           </div>
           <div class="panel-body">
+          ${list && (list.type === 'bundle' || !chosenDevice) && !(list.type === 'bundle' && picks.length) && html`
+            <${SelectionList} list=${list} items=${listItems} onPick=${pickFromList} onClose=${() => setList(null)}
+              onGrip=${(e, id) => { const drag = dragHandlers.current.get(list.planId); if (drag) drag(e, id) }} />
+          `}
+          ${picks.map((p) => html`
+            <${SelectionPanel} key=${p.facts.kind} facts=${p.facts} device=${p.device} result=${p.result}
+              onBack=${list ? () => { setDeviceId(null); selectLine(null, null) } : null}>
+              ${p.facts.kind === 'device' && html`
+                <div class="row-actions">
+                  <button disabled=${!isPlaced(p.device)} onClick=${() => clearPlacement(p.device)}>Remove placement</button>
+                  ${tool === 'select' && html`<button onClick=${() => actions.clearSelection()}>Deselect</button>`}
+                </div>
+              `}
+              ${p.facts.kind !== 'device' && tool === 'select' && html`
+                <div class="row-actions"><button onClick=${() => actions.clearSelection()}>Deselect</button></div>
+              `}
+              ${p.facts.kind === 'run' && tool === 'route' && html`
+                <div data-testid="route-panel">
+                  ${hint && html`<span class="route-hint" data-testid="route-hint" role="status">${hint}</span>`}
+                  ${effective.source === 'conduits' && html`<span class="meta">The route follows its conduits.</span>`}
+                  <div class="row-actions">
+                    <button disabled=${measured.length === 0} onClick=${useMeasured}>Use measured length</button>
+                    <button disabled=${!(run.route || []).length} onClick=${undoLast}>Undo last point</button>
+                    <button disabled=${waypointIndex === null} onClick=${deleteWaypoint}>Delete selected point</button>
+                    <button data-testid="delete-run" onClick=${() => removeRun(run)}>Delete cable</button>
+                  </div>
+                </div>
+              `}
+              ${(p.facts.kind === 'conduit' || p.facts.kind === 'bus') && tool === 'route' && html`
+                <div class="row-actions" data-testid=${p.facts.kind === 'bus' ? 'bus-route-panel' : 'conduit-route-panel'}>
+                  <button disabled=${!(currentRoute()).length} onClick=${undoLast}>Undo last point</button>
+                  <button disabled=${waypointIndex === null} onClick=${deleteWaypoint}>Delete selected point</button>
+                </div>
+              `}
+            </${SelectionPanel}>
+          `)}
+
           <div class="panel-section panel-tool" data-testid="panel-tool">
 
           <div class="toolbar-fields">
@@ -1518,63 +1567,6 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
                 onSaved: (payload, id) => createConnected(payload, id, false),
                 onCancel: () => setFinishing(null)
               })}
-            </div>
-          `}
-          ${deviceId && devicesById.get(deviceId) && devicesById.get(deviceId).role === 'enclosure' && html`
-            <div class="route-info" data-testid="enclosure-popover">
-              <span><strong>${devicesById.get(deviceId).name}</strong> holds ${contentsOf(devices, deviceId).length === 0 ? 'nothing' : contentsOf(devices, deviceId).length}:</span>
-              <ul class="enclosure-contents">
-                ${childrenOf(devices, deviceId).map((id) => html`
-                  <li key=${id}><a href=${hashForState({ tab: 'devices', id })} data-testid="enclosure-content-link">${(devicesById.get(id) || {}).name || id}</a>${(devicesById.get(id) || {}).role === 'enclosure' ? ` (holds ${contentsOf(devices, id).length})` : ''}</li>
-                `)}
-              </ul>
-            </div>
-          `}
-          ${deviceId && devicesById.get(deviceId) && html`
-            <div class="route-info">
-              <span>Selected: <strong>${devicesById.get(deviceId).name}</strong>${isPlaced(devicesById.get(deviceId)) ? '' : ' (not placed)'}</span>
-              <div class="row-actions">
-                <button disabled=${!isPlaced(devicesById.get(deviceId))} onClick=${() => clearPlacement(devicesById.get(deviceId))}>Remove placement</button>
-                <button onClick=${() => setDeviceId(null)}>Deselect</button>
-              </div>
-            </div>
-          `}
-          ${conduit && html`
-            <div class="route-info">
-              <span>Conduit route: <strong>${conduitMeasured.length.toFixed(2)} m</strong>${conduitMeasured.complete ? '' : ' (incomplete, some heights unset)'}</span>
-              <span>Cables along it: ${(conduit.cableIds || []).length === 0
-                ? 'none yet, add them on the Conduits tab'
-                : (conduit.cableIds || []).map((id) => wireRuns.find((r) => r.id === id)).filter(Boolean)
-                  .map((r) => cableName(r, deviceNameById)).join(', ')}</span>
-              <div class="row-actions">
-                <button disabled=${!(conduit.route || []).length} onClick=${undoLast}>Undo last point</button>
-                <button disabled=${waypointIndex === null} onClick=${deleteWaypoint}>Delete selected point</button>
-              </div>
-            </div>
-          `}
-          ${bus && html`
-            <div class="route-info" data-testid="bus-route-panel">
-              <span>Backbone: <strong>${bus.name}</strong>, route <strong>${busMeasured.length.toFixed(2)} m</strong>${busMeasured.complete ? '' : ' (incomplete, some heights unset)'}</span>
-              <span>Recorded length: ${bus.length != null ? `${bus.length} ${bus.lengthUnit || ''}` : 'none'}. Taps: ${(bus.taps || []).length}.</span>
-              <div class="row-actions">
-                <button disabled=${!(bus.route || []).length} onClick=${undoLast}>Undo last point</button>
-                <button disabled=${waypointIndex === null} onClick=${deleteWaypoint}>Delete selected point</button>
-              </div>
-            </div>
-          `}
-          ${run && html`
-            <div class="route-info" data-testid="route-panel">
-              <span>Cable: <strong>${cableName(run, deviceNameById)}</strong></span>
-              <span data-testid="route-ends">Connects: <strong>${(run.fromDeviceId && deviceNameById.get(run.fromDeviceId)) || '?'}</strong> to <strong>${(run.toDeviceId && deviceNameById.get(run.toDeviceId)) || '?'}</strong></span>
-              ${hint && html`<span class="route-hint" data-testid="route-hint" role="status">${hint}</span>`}
-              <span>Measured route: <strong>${measured.length.toFixed(2)} m</strong>${measured.complete ? '' : ' (incomplete, some heights unset or a conduit has no route)'}${effective.source === 'conduits' ? ', following its conduits' : ''}</span>
-              <span>Recorded length: ${run.length != null ? `${run.length} ${run.lengthUnit || ''}` : 'none'}</span>
-              <div class="row-actions">
-                <button disabled=${measured.length === 0} onClick=${useMeasured}>Use measured length</button>
-                <button disabled=${!(run.route || []).length} onClick=${undoLast}>Undo last point</button>
-                <button disabled=${waypointIndex === null} onClick=${deleteWaypoint}>Delete selected point</button>
-                <button data-testid="delete-run" onClick=${() => removeRun(run)}>Delete cable</button>
-              </div>
             </div>
           `}
           </div>

@@ -100,7 +100,10 @@ test('escapeStep: innermost first, then the tool, then nothing', () => {
   assert.equal(escapeStep({ ...base, conduitId: 'k' }), 'clear-route-target')
   assert.equal(escapeStep(base), 'tool-select')
   assert.equal(escapeStep({ ...base, tool: 'place', deviceId: 'd' }), 'tool-select')
-  assert.equal(escapeStep({ ...base, tool: 'select', deviceId: 'd' }), 'clear-device')
+  assert.equal(escapeStep({ ...base, tool: 'select', deviceId: 'd' }), 'clear-selection')
+  assert.equal(escapeStep({ ...base, tool: 'select', runId: 'r' }), 'clear-selection')
+  assert.equal(escapeStep({ ...base, tool: 'select', listOpen: true }), 'clear-selection')
+  assert.equal(escapeStep({ ...base, listOpen: true }), 'close-list')
   assert.equal(escapeStep({ ...base, tool: 'select' }), null)
 })
 

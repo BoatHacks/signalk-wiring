@@ -76,11 +76,12 @@ export function savePanel (open, storage) {
 }
 
 // The one line of the phone's closed bottom sheet.
-export function peekLine ({ tool, selected, connectHint }) {
+export function peekLine ({ tool, selected, listed, connectHint }) {
   if (tool === 'connect') return connectHint
   if (tool === 'live') return 'Click a lamp or consumer to switch it.'
   if (tool === 'route') return selected ? `Route of ${selected}` : 'Choose a cable, then click waypoints.'
   if (selected) return `Selected: ${selected}`
+  if (listed) return `${listed} items here, tap to list`
   if (tool === 'place') return 'Choose a device, then click a plan.'
   return 'Highlight, layers and plans'
 }

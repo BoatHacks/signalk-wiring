@@ -80,4 +80,5 @@ test('the closed bottom sheet says what the tool is doing', () => {
   assert.equal(peekLine({ tool: 'connect', selected: 'x', connectHint: 'Pick From.' }), 'Pick From.')
   assert.match(peekLine({ tool: 'place', selected: null }), /Choose a device/)
   assert.match(peekLine({ tool: 'live', selected: 'x' }), /switch/)
+  assert.equal(peekLine({ tool: 'select', selected: null, listed: 3 }), '3 items here, tap to list')
 })
