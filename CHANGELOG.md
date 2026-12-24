@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Calibration puts the switch back even when a switch command timed out, and says so when it cannot. It no longer switches by itself when the switch reports no state (switch by hand instead), because it could leave the device off.
+- Calibration timings are limited to sensible ranges, so a request cannot toggle a relay rapidly.
+
 ### Added
 
 - Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).
