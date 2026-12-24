@@ -166,6 +166,8 @@ to someone else doesn't depend on the current owner being present.
 - **One floorplan at a time**, picked from one list of top and side views, with
   a Split switch that shows both side by side (on by default on wide screens,
   remembered per browser).
+- **Fit frames the wiring** on a floorplan, or what is highlighted; All shows
+  the whole drawing.
 - **Click to see what it is**: a marker or a route on a floorplan shows its
   facts in the side panel, with links to its pages.
 - A **floorplan workspace**: the drawing fills the window, with everything else

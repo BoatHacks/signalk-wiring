@@ -1626,8 +1626,8 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
               ${unrouted.map((r) => html`
                 <div class="list-item" key=${r.id}>
                   <div>
-                    <div>${cableName(r, deviceNameById)}</div>
-                    <div class="meta">${deviceNameById.get(r.fromDeviceId) || '?'} to ${deviceNameById.get(r.toDeviceId) || '?'}</div>
+                    <div><a class="route-link" href=${hashForState({ tab: 'cables', id: r.id })}>${cableName(r, deviceNameById)}</a></div>
+                    ${r.cableLabel && html`<div class="meta">${deviceNameById.get(r.fromDeviceId) || '?'} to ${deviceNameById.get(r.toDeviceId) || '?'}</div>`}
                   </div>
                   <button onClick=${() => drawCable(r.id)}>Draw</button>
                 </div>
