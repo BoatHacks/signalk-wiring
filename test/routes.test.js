@@ -736,3 +736,41 @@ test('GET /version returns the plugin version, even with the plugin stopped', ()
   assert.deepEqual(res.body, { version: require('../package.json').version })
   cleanup()
 })
+
+test('an attachment with a name outside latin1 can be downloaded, and an odd stored type is not served as such', async () => {
+  const store = new Store(':memory:')
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wiring-names-'))
+  const router = createFakeRouter()
+  registerRoutes(router, () => store, dataDir)
+  const a = store.createAttachment({ owner_type: 'device', owner_id: 'x', filename: 'Shot 10.00\u202fAM "a".svg', mime_type: 'image/svg+xml', uploaded_at: 'now' })
+  fs.mkdirSync(path.join(dataDir, 'attachments'))
+  fs.writeFileSync(path.join(dataDir, 'attachments', `${a.id}.svg`), '<svg/>')
+  const res = new FakeResponse()
+  // Node itself checks header values.
+  const check = new (require('node:http').ServerResponse)({ method: 'GET' })
+  res.setHeader = (k, v) => { check.setHeader(k, v); res.headers[k] = v }
+  router.invoke('get', '/attachments/:id', new FakeRequest({ params: { id: a.id } }), res)
+  await new Promise((resolve) => res.on('finish', resolve))
+  assert.equal(res.headers['Content-Type'], 'application/octet-stream')
+  assert.equal(res.headers['Content-Disposition'], 'inline; filename="Shot 10.00_AM _a_.svg"; filename*=UTF-8\'\'Shot%2010.00%E2%80%AFAM%20%22a%22.svg')
+})
+
+test('a repeated upload parameter is refused, and a failed write answers 500 and leaves no record', () => {
+  const store = new Store(':memory:')
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wiring-upload-'))
+  const router = createFakeRouter()
+  registerRoutes(router, () => store, dataDir)
+  const upload = (ownerId) => {
+    const req = new FakeRequest({ query: { ownerType: 'device', ownerId, filename: 'a.png' }, headers: { 'content-type': 'image/png' } })
+    const res = new FakeResponse()
+    router.invoke('post', '/attachments', req, res)
+    req.emit('data', Buffer.from('x'))
+    req.emit('end')
+    return res
+  }
+  assert.equal(upload(['a', 'b']).statusCode, 400)
+  // A file where the folder should be makes the write fail.
+  fs.writeFileSync(path.join(dataDir, 'attachments'), '')
+  assert.equal(upload('a').statusCode, 500)
+  assert.deepEqual(store.listAttachmentsByOwner('device', 'a'), [])
+})

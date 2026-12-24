@@ -981,8 +981,10 @@ is read from it; a directory of that name does not count). It has no flags.
   old files and is shown in the plugin status.
 - Then, only when `demo/wiring.db` exists, `wiring.db` (without `-wal` and
   `-shm`), `plans/` and `attachments/` are replaced by copies of the demo ones.
-  The first time the previous `wiring.db` is kept as `wiring.db.before-demo`;
-  that backup is never overwritten.
+  The first time the previous `wiring.db` (with what is still in its `-wal`
+  file), `plans/` and `attachments/` are kept as `wiring.db.before-demo`,
+  `plans.before-demo/` and `attachments.before-demo/`; those backups are never
+  overwritten. When the backup cannot be made, nothing is replaced.
 - Until this is done the plugin's routes answer as when the plugin is disabled
   and the status reads "Preparing the demo".
 - The web app hides the Floorplan tab and shows a subdued note after the title

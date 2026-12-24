@@ -285,3 +285,58 @@ test('a meter that counts the load as negative (a discharge current) still gives
   assert.ok(Math.abs(kettle.peak_w - 1000) < 20, `peak ${kettle.peak_w}`)
   assert.ok(Math.abs(kettle.duty_cycle - 0.5) < 0.15, `duty ${kettle.duty_cycle}`)
 })
+
+test('a switch that reports no state is not switched by the plugin', () => {
+  const store = new Store(':memory:')
+  const lamp = store.create('device', { name: 'Lamp' })
+  const sent = []
+  const runner = createRunner({ store, read: () => ({ value: 1 }), readSwitch: () => null, switchTo: async (id, on) => sent.push(on), clock: fakeClock() })
+  assert.throws(() => runner.start({ deviceId: lamp.id, method: 'delta', meter: { path: 'm', unit: 'W' }, switchDeviceId: lamp.id }), /reports no state/)
+  assert.deepEqual(sent, [])
+  assert.equal(store.listRuns().length, 0)
+})
+
+test('the switch is put back when the first switch command fails after being sent', async () => {
+  const { runner, world, params, store } = setup()
+  world.switchState = true
+  world.on = true
+  const sent = []
+  const timedOut = createRunner({
+    store,
+    read: () => ({ value: 1 }),
+    readSwitch: () => world.switchState,
+    // The command arrives, but the answer does not.
+    switchTo: async (id, on) => { sent.push(on); world.switchState = on; if (sent.length === 1) throw new Error('timed out') },
+    clock: fakeClock()
+  })
+  timedOut.start(params())
+  await drive(timedOut)
+  assert.equal(timedOut.status().state, 'failed')
+  assert.equal(world.switchState, true)
+  assert.equal(runner.isRunning(), false)
+})
+
+test('a failed restore is reported on a finished run', async () => {
+  const { store, world, params, relay, clock } = setup()
+  let calls = 0
+  const runner = createRunner({
+    store,
+    read: () => ({ value: world.switchState ? 13 : 10, at: clock.now() }),
+    readSwitch: () => world.switchState,
+    switchTo: async (id, on) => { if (++calls > 6) throw new Error('PUT refused'); world.switchState = on },
+    clock
+  })
+  const record = runner.start(params({ switchDeviceId: relay.id }))
+  await drive(runner)
+  assert.equal(runner.status().state, 'done')
+  assert.match(runner.status().warning, /could not be put back off/)
+  assert.match(store.getRun(record.id).error, /could not be put back off/)
+})
+
+test('timings out of range are refused', () => {
+  const { runner, params, world } = setup()
+  for (const timings of [{ settleS: 0 }, { repeats: 1000 }, { repeats: 1.5 }, { sampleMs: 0 }, { measureS: 'x' }]) {
+    assert.throws(() => runner.start(params({ timings })), /must be a/)
+  }
+  assert.deepEqual(world.commands, [])
+})
