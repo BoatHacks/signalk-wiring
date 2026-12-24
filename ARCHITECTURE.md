@@ -743,7 +743,9 @@ selected. All four are pure and unit tested; `floorplanView.js` only draws.
   the browser, sends the PUT, so it can refuse a never-remote device, demand a
   confirmation, and log every action (refusals too) on the switch device. A
   calibration run switches a device with the same checks, and puts it back
-  as it found it however the run ends. Which devices ask for confirmation is
+  as it found it however the run ends (also after a command that timed out),
+  reporting it when that fails. It does not switch by itself when the switch
+  reports no state, and its timings are range-checked. Which devices ask for confirmation is
   a free-text type match plus the flags the user sets, so the device form
   says what the flags do and a critical device with an unusual type can be
   missed; nothing starts as never remote.
@@ -1084,8 +1086,10 @@ injected, which is how the tests run without a network. Every request has a 5 s
 timeout and the whole check a 30 s deadline (`AbortSignal`).
 
 `restoreDemoData` runs before the `Store` opens the database. It does nothing
-without `demo/wiring.db`. Otherwise it copies the current `wiring.db` to
-`wiring.db.before-demo` once (never overwriting it), removes `-wal` and `-shm`,
+without `demo/wiring.db`. Otherwise it first backs up once (never overwriting):
+`plans/` and `attachments/` to `*.before-demo/`, then the current database to
+`wiring.db.before-demo` with `VACUUM INTO`, which includes what is still in the
+`-wal` file. Then it removes `-wal` and `-shm`,
 replaces `wiring.db` through a temporary copy and a rename, and replaces
 `plans/` and `attachments/` the same way (an empty folder when the demo has
 none).
