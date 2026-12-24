@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Floorplan shows one plan at a time, picked from one row of top and side views. A "Split" switch shows a top view and a side view side by side; it is on by default from 1200 px of window width and the browser remembers the choice. When a Place device click leaves an axis unset in single view, a notice offers the other view or split.
+
 ## [0.9.8] - 2026-12-22
 
 ### Added

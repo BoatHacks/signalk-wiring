@@ -30,6 +30,7 @@ import { visibleLabels, labelWidth, labelSide } from './floorLabels.js'
 import {
   loadLayers, saveLayers, toggleLayer, toggleRole, roleShown, rolesPresent, layersChanged, focusSet, LAYER_SWITCHES
 } from './floorLayers.js'
+import { splitOn, loadSplit, saveSplit, shownPlans, missingAxisOffer } from './floorplanSwitch.js'
 import { bundleRoutes, uncoveredPieces, bundleWidth } from './floorBundles.js'
 import { clusterMarkers, clusterRadius } from './floorCluster.js'
 import { placementBlock, isInside, childrenOf, contentsOf } from './enclosures.js'
@@ -237,14 +238,20 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
   const [listDrag, setListDrag] = useState(null) // a device being dragged out of the cluster list: its id
   const [viewPx, setViewPx] = useState({ width: 900, height: 400 }) // the canvas on screen, for clusters
   const ready = !!size
+  // The canvas also changes size without a window resize (the split switch).
   useEffect(() => {
     const measure = () => {
       const r = svgRef.current && svgRef.current.getBoundingClientRect()
       if (r && r.width > 0 && r.height > 0) setViewPx((v) => (v.width === r.width && v.height === r.height ? v : { width: r.width, height: r.height }))
     }
     measure()
+    const observer = window.ResizeObserver && svgRef.current ? new window.ResizeObserver(measure) : null
+    if (observer) observer.observe(svgRef.current)
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    return () => {
+      if (observer) observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [ready])
 
   const imageUrl = `${ROUTES_BASE}/plans/${plan.id}/image`
@@ -1027,6 +1034,10 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
 
   const [topId, setTopId] = useState(null)
   const [sideId, setSideId] = useState(null)
+  const [view, setView] = useState(null) // the group of the plan picked last (plan 0055)
+  const [splitStored, setSplitStored] = useState(loadSplit)
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
+  const [placeOffer, setPlaceOffer] = useState(null) // the axis a Place click left unset
   const [tool, setTool] = useState('select')
   const [circuitId, setCircuitId] = useState(null)
   const [deviceId, setDeviceId] = useState(null)
@@ -1054,11 +1065,30 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
     if (!target) { onNotFound(`The floorplan "${planId}" was not found.`); return }
     if (target.view === 'top') setTopId(planId)
     else setSideId(planId)
+    setView(target.view)
   }, [planId, loading, plans])
-  const pickTop = (id) => { setTopId(id); onPlanChange(id) }
-  const pickSide = (id) => { setSideId(id); onPlanChange(id) }
+  const pickTop = (id) => { setTopId(id); setView('top'); onPlanChange(id) }
+  const pickSide = (id) => { setSideId(id); setView('side'); onPlanChange(id) }
+  useEffect(() => {
+    const onResize = () => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const topPlan = topPlans.find((p) => p.id === topId) || topPlans[0] || null
   const sidePlan = sidePlans.find((p) => p.id === sideId) || sidePlans[0] || null
+  const canSplit = !!(topPlan && sidePlan)
+  const split = canSplit && splitOn(splitStored, windowWidth)
+  const panes = shownPlans({ split, view, topPlan, sidePlan })
+  const setSplit = (on) => {
+    saveSplit(on)
+    setSplitStored(on ? 'on' : 'off')
+    // Back to one view: the plan picked last stays, also when nothing was picked.
+    if (!on && !view && topPlan) setView('top')
+  }
+  const showView = (kind) => {
+    const plan = kind === 'side' ? sidePlan : topPlan
+    if (plan) (kind === 'side' ? pickSide : pickTop)(plan.id)
+  }
 
   const liveDevices = devices.filter((d) => d.status !== 'removed')
   const liveRuns = wireRuns.filter((r) => r.status !== 'removed')
@@ -1150,7 +1180,9 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
       if (!device) { setError('Choose a device to place first.'); return }
       const block = placementBlock(devices, device)
       if (block) { setError(block); return }
-      saveDevicePosition(device, view, a, b)
+      const offer = missingAxisOffer(applyClick(devicePosition(device), view, a, b), view)
+      setPlaceOffer(null)
+      saveDevicePosition(device, view, a, b).then((ok) => { if (ok && offer) setPlaceOffer({ ...offer, deviceId: device.id }) })
     },
     moveDevice: (id, view, a, b) => {
       const block = placementBlock(devices, devicesById.get(id))
@@ -1243,7 +1275,7 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const connectLengthUnit = settings.defaultLengthUnit || 'm'
   const connectLength = connect.waypoints.length ? measureConnection(connect.waypoints) : null
   const resetConnect = () => { setConnect(initialConnect()); setFinishing(null) }
-  const chooseTool = (id) => { setTool(id); setError(null); if (id !== 'connect') resetConnect() }
+  const chooseTool = (id) => { setTool(id); setError(null); setPlaceOffer(null); if (id !== 'connect') resetConnect() }
   const connectNames = Object.fromEntries(devices.map((d) => [d.id, d.name]))
 
   const createConnected = async (payload, id, withLength) => {
@@ -1349,15 +1381,17 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const conduitOptions = conduits.filter((c) => c.status !== 'removed')
     .map((c) => ({ value: c.id, label: c.kind ? `${c.name} (${c.kind})` : c.name }))
 
-  const planButtons = (list, selectedPlan, setId, label) => list.length > 1 && html`
-    <div class="row-actions plan-picker" data-testid=${'plan-picker-' + label.toLowerCase().replace(' ', '-')}>
-      <span class="meta plan-picker-label">${label}</span>
+  const planGroup = (list, kind, pick, label) => list.length > 0 && html`
+    <span class="plan-group" data-testid=${'plan-group-' + kind}>
+      <span class="meta">${label}</span>
       ${list.map((p) => html`
-        <button key=${p.id} class=${selectedPlan && selectedPlan.id === p.id ? 'active' : ''}
-          onClick=${() => { setId(p.id); setError(null) }}>${p.name}</button>
+        <button key=${p.id} class=${panes.some((s) => s.id === p.id) ? 'active' : ''} aria-pressed=${panes.some((s) => s.id === p.id)}
+          onClick=${() => { pick(p.id); setError(null) }}>${p.name}</button>
       `)}
-    </div>
+    </span>
   `
+  const offerDevice = tool === 'place' && !split && placeOffer && placeOffer.deviceId === deviceId &&
+    (placeOffer.view === 'side' ? sidePlan : topPlan) ? devicesById.get(deviceId) : null
 
   return html`
     <div>
@@ -1395,9 +1429,18 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
           </div>
           ${tool === 'live' && html`<${LiveBar} live=${live} error=${live.error} />`}
           ${tool === 'place' && html`<p class="meta">Choose a device, then click a calibrated plan to place it. A click in one view sets only the two axes it shows. Drag a marker in Select mode to adjust it.</p>`}
+          ${offerDevice && html`
+            <div class="route-info" data-testid="place-offer" role="status">
+              <span>The ${placeOffer.axis} of <strong>${offerDevice.name}</strong> is not set yet. Click it in a ${placeOffer.view} view.</span>
+              <div class="row-actions">
+                <button data-testid="place-offer-view" onClick=${() => showView(placeOffer.view)}>Switch to ${placeOffer.view} view</button>
+                <button data-testid="place-offer-split" onClick=${() => setSplit(true)}>Split</button>
+              </div>
+            </div>
+          `}
           ${tool === 'place' && insideCount > 0 && html`<p class="meta" data-testid="inside-note">${insideCount} ${insideCount === 1 ? 'device is' : 'devices are'} inside an enclosure and not listed: place the enclosure instead, its marker stands for what is inside it.</p>`}
           ${connecting && html`<p class="meta">Pick the From and To devices by clicking their markers on a plan (or with the lists), then click the route on the plan and finish. The cable gets the drawn route and its measured length.</p>`}
-          ${tool === 'route' && html`<p class="meta">Choose a cable, a conduit or a backbone, then click to add waypoints. A conduit or backbone route is just its points; a backbone starts or ends at a tap device that sits at that end of it. A wire run route starts at the run's from-device when that is placed. Drag a waypoint to adjust it, or click it to select it for deletion.</p>`}
+          ${tool === 'route' && html`<p class="meta">Choose a cable, a conduit or a backbone, then click to add waypoints. A conduit or backbone route is just its points; a backbone starts or ends at a tap device that sits at that end of it. A wire run route starts at the run's from-device when that is placed. Drag a waypoint to adjust it, or click it to select it for deletion. A new point takes the axis this view does not show from the point before it: switch views or turn Split on to set it.</p>`}
           ${connecting && html`
             <div class="route-info" data-testid="connect-panel">
               <span data-testid="connect-hint">${connectHint(connect, connectNames)}</span>
@@ -1521,14 +1564,22 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
           </details>
         `}
 
-        ${planButtons(topPlans, topPlan, pickTop, 'Top view')}
-        ${planButtons(sidePlans, sidePlan, pickSide, 'Side view')}
+        ${active.length > 1 && html`
+          <div class="row-actions plan-picker" data-testid="plan-picker">
+            ${planGroup(topPlans, 'top', pickTop, 'Top views')}
+            ${planGroup(sidePlans, 'side', pickSide, 'Side views')}
+            ${canSplit && html`
+              <label class="inline split-switch">
+                <input type="checkbox" data-testid="split-switch" checked=${split} onChange=${(e) => setSplit(e.target.checked)} />
+                Split
+              </label>
+            `}
+          </div>
+        `}
 
-        <div class="floorplan-pair">
-          ${topPlan && html`<${PlanViewer} key=${topPlan.id} plan=${topPlan} data=${data} ctx=${ctx}
-            actions=${actions} onSaved=${reload} onError=${setError} />`}
-          ${sidePlan && html`<${PlanViewer} key=${sidePlan.id} plan=${sidePlan} data=${data} ctx=${ctx}
-            actions=${actions} onSaved=${reload} onError=${setError} />`}
+        <div class="floorplan-pair ${split ? 'split' : ''}">
+          ${panes.map((plan) => html`<${PlanViewer} key=${plan.id} plan=${plan} data=${data} ctx=${ctx}
+            actions=${actions} onSaved=${reload} onError=${setError} />`)}
         </div>
       `}
 

@@ -159,6 +159,9 @@ to someone else doesn't depend on the current owner being present.
 - A **decluttered floorplan**: device names only on hover or selection, numbered
   marker clusters, a Show menu with layer switches and a role filter (kept per
   browser), focus on the selection, and bundled routes with a count.
+- **One floorplan at a time**, picked from one list of top and side views, with
+  a Split switch that shows both side by side (on by default on wide screens,
+  remembered per browser).
 - A **floorplan view**: upload a top-down or side drawing (SVG, PNG,
   JPEG or WebP), calibrate it once with two clicks and a real distance,
   then place devices by clicking (one 3D position shown in both views)
