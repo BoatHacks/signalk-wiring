@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.9.10] - 2026-12-24
+
 ### Fixed
 
 - Cable checks count a shared reading once: a group calibration figure, or a live meter that several consumers share, was added once per consumer and could report a cable as too small.
