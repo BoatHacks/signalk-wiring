@@ -12,6 +12,7 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The Cables tab draws cards on a phone, with a Sort by control; the row buttons are one menu (Edit stays a button on wide screens), and columns that are empty in every shown row are left out (issue #32, plan 0053).
 - The device page shows its facts as labelled fields, and History sits at the foot of the page.
 - Cable names are links to the cable page: the Cables table, circuit and conduit pages, the Dashboard findings (which used to open the circuit), the Changes tab and the Zones page.
 - The Floorplan is a workspace: one toolbar row, the drawing filling the rest of the window, and a side panel on the right (a bottom sheet on a phone) with the tool's inputs, the highlight filters, the layer switches, the not drawn lists, the legend and the plan setup. Zoom in, Zoom out and Fit float on the drawing.

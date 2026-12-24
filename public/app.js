@@ -63,6 +63,8 @@ import { TabBar } from './tabBar.js'
 import { checkAll } from './cableChecks.js'
 import { CheckBadges, CheckPopover, CheckReasoning, limitsFrom } from './cableCheckView.js'
 import { cablesOfDevice, circuitsOfDevice, shownOn } from './deviceHub.js'
+import { hiddenColumns } from './cableList.js'
+import { RowMenu } from './rowMenu.js'
 import { StatusBadge as MarkBadge } from './statusBadge.js'
 import { canBeIcon, iconChoice, attachmentKind } from './deviceIcons.js'
 import { DeviceIcon, DeviceLabel, DeviceIconSvg, iconSpace } from './deviceIcon.js'
@@ -1677,14 +1679,9 @@ function BulkCableForm ({ cables, deviceNameById, onDone, onCancel }) {
   `
 }
 
-// Small line icons for row actions (24x24, drawn with the current text colour).
+// Small line icon for the row's Edit button (24x24, drawn with the current text colour).
 const ROW_ICONS = {
-  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-  remove: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
-  purge: '<circle cx="12" cy="12" r="9"/><line x1="8.5" y1="8.5" x2="15.5" y2="15.5"/><line x1="15.5" y1="8.5" x2="8.5" y2="15.5"/>',
-  attachments: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
-  duplicate: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
-  history: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>'
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>'
 }
 
 function IconButton ({ icon, label, onClick, active, disabled }) {
@@ -1695,7 +1692,21 @@ function IconButton ({ icon, label, onClick, active, disabled }) {
   `
 }
 
+// Whether a CSS media query matches, following changes.
+function useMedia (query) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const update = () => setMatches(list.matches)
+    update()
+    list.addEventListener('change', update)
+    return () => list.removeEventListener('change', update)
+  }, [query])
+  return matches
+}
+
 function CablesList () {
+  const phone = useMedia('(max-width: 699px)')
   const undo = useUndo()
   const settings = useSettings()
   const [reloadKey, setReloadKey] = useState(0)
@@ -1736,6 +1747,8 @@ function CablesList () {
   const visible = sorted(cables.filter((c) =>
     matchesFilter(c, filter) && matchesRemoved(c, showRemoved) && matchesSearch(c, query, endNames(c))))
   const removedCount = cables.filter((c) => c.status === 'removed').length
+  const hidden = hiddenColumns(visible, { circuitsOf: (c) => circuitsOfCable(c.id, circuits), resultOf: (c) => checks.get(c.id) })
+  const show = (key) => !hidden.has(key)
   const pickedCables = cables.filter((c) => picked.has(c.id))
   const allVisiblePicked = visible.length > 0 && visible.every((c) => picked.has(c.id))
   const togglePicked = (id) => setPicked((prev) => {
@@ -1788,6 +1801,20 @@ function CablesList () {
       onUndo: async () => { await restoreResource('wiringWireRuns', cable.id); setReloadKey((k) => k + 1) }
     })
   }
+
+  const editCable = (cable) => { setNotice(null); setForm(cable) }
+  const menuItems = (cable) => [
+    { label: 'Duplicate', onClick: () => { setNotice(null); setForm({ duplicateOf: cable }) } },
+    cable.status !== 'removed'
+      ? { label: 'Remove', onClick: () => removeCable(cable) }
+      : { label: 'Delete permanently', onClick: () => purgeCable(cable) },
+    { label: attachmentsId === cable.id ? 'Hide attachments' : 'Attachments', onClick: () => setAttachmentsId(attachmentsId === cable.id ? null : cable.id) },
+    { label: historyId === cable.id ? 'Hide history' : 'History', onClick: () => setHistoryId(historyId === cable.id ? null : cable.id) }
+  ]
+  const pickBox = (cable) => html`<input type="checkbox" class="checkbox-input" aria-label="Select cable" checked=${picked.has(cable.id)} onChange=${() => togglePicked(cable.id)} />`
+  const protocolBadge = (cable) => cable.protocol && html` <span class=${`badge proto-badge p-${cable.protocol}`} data-testid="protocol-badge">${protocolLabel(cable.protocol)}</span>`
+  const circuitNames = (here) => html`<${MoreList} items=${here} separator=${', '} render=${({ circuit }) => circuit.name} />`
+  const checkBadges = (cable) => html`<${CheckBadges} result=${checks.get(cable.id)} onOpen=${(anchor) => setCheckOpen({ id: cable.id, anchor })} />`
 
   if (showImport) {
     return html`
@@ -1844,55 +1871,91 @@ function CablesList () {
         <${ZoneTagFilter} items=${cables} filter=${filter} onChange=${setFilter}>
           <${ListControls} query=${query} onQuery=${setQuery} showRemoved=${showRemoved} onShowRemoved=${setShowRemoved}
             removedCount=${removedCount} label="Name, label, zone, tag" />
+          ${phone && html`<${SortControl} sort=${sort} onChange=${setSort}
+            options=${[{ key: 'from', label: 'From' }, { key: 'to', label: 'To' }, { key: 'cable', label: 'Cable' }, { key: 'conduits', label: 'Conduits' }, { key: 'gauge', label: 'Gauge' }, { key: 'length', label: 'Length' }, { key: 'zone', label: 'Zone' }, { key: 'checks', label: 'Checks' }, { key: 'status', label: 'Status' }]} />`}
         <//>
       `}
       ${cables.length > 0 && visible.length === 0 && html`<div class="empty-state">No cables match.</div>`}
-      ${visible.length > 0 && html`
+      ${visible.length > 0 && !phone && html`
         <div class="table-scroll">
         <table class="cables-table">
           <thead>
-            <tr><th><input type="checkbox" class="checkbox-input" title="Select all shown" checked=${allVisiblePicked} onChange=${toggleAllVisible} /></th><${SortHeader} label="From" k="from" sort=${sort} onSort=${setSort} /><${SortHeader} label="To" k="to" sort=${sort} onSort=${setSort} /><th>Conductors</th><${SortHeader} label="Cable" k="cable" sort=${sort} onSort=${setSort} /><${SortHeader} label="Conduits" k="conduits" sort=${sort} onSort=${setSort} /><${SortHeader} label="Gauge" k="gauge" sort=${sort} onSort=${setSort} /><${SortHeader} label="Length" k="length" sort=${sort} onSort=${setSort} /><${SortHeader} label="Zone" k="zone" sort=${sort} onSort=${setSort} /><th>Circuit</th><${SortHeader} label="Checks" k="checks" sort=${sort} onSort=${setSort} /><${SortHeader} label="Status" k="status" sort=${sort} onSort=${setSort} /><th></th></tr>
+            <tr><th><input type="checkbox" class="checkbox-input" title="Select all shown" checked=${allVisiblePicked} onChange=${toggleAllVisible} /></th><${SortHeader} label="From" k="from" sort=${sort} onSort=${setSort} /><${SortHeader} label="To" k="to" sort=${sort} onSort=${setSort} /><th>Conductors</th><${SortHeader} label="Cable" k="cable" sort=${sort} onSort=${setSort} />${show('conduits') && html`<${SortHeader} label="Conduits" k="conduits" sort=${sort} onSort=${setSort} />`}${show('gauge') && html`<${SortHeader} label="Gauge" k="gauge" sort=${sort} onSort=${setSort} />`}${show('length') && html`<${SortHeader} label="Length" k="length" sort=${sort} onSort=${setSort} />`}${show('zone') && html`<${SortHeader} label="Zone" k="zone" sort=${sort} onSort=${setSort} />`}${show('circuit') && html`<th>Circuit</th>`}${show('checks') && html`<${SortHeader} label="Checks" k="checks" sort=${sort} onSort=${setSort} />`}${show('status') && html`<${SortHeader} label="Status" k="status" sort=${sort} onSort=${setSort} />`}<th></th></tr>
           </thead>
           <tbody>
             ${visible.flatMap((cable) => {
               const here = circuitsOfCable(cable.id, circuits)
               const rows = [html`
                 <tr key=${cable.id}>
-                  <td><input type="checkbox" class="checkbox-input" checked=${picked.has(cable.id)} onChange=${() => togglePicked(cable.id)} /></td>
+                  <td>${pickBox(cable)}</td>
                   <td><${DeviceLink} id=${cable.fromDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                   <td><${DeviceLink} id=${cable.toDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                   <td>${(cable.conductors || []).length === 0 ? 'Positive' : cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] + (c.color ? ` (${c.color})` : '')).join(', ')}${cable.link ? html` <span class="badge link-badge" data-testid="link-badge">${cable.link}</span>` : ''}</td>
-                  <td><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${cable.protocol && html` <span class=${`badge proto-badge p-${cable.protocol}`} data-testid="protocol-badge">${protocolLabel(cable.protocol)}</span>`}</td>
-                  <td>${(cable.conduitIds || []).map((id) => conduitNameById.get(id) || '?').join(' > ') || '-'}</td>
-                  <td>${formatGauge(cable.gauge, cable.gaugeUnit)}</td>
-                  <td>${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>
-                  <td>${cable.zone || '-'}${(cable.tags || []).length ? html`<div class="meta">${cable.tags.join(', ')}</div>` : ''}</td>
-                  <td>${here.length ? html`<${MoreList} items=${here} separator=${', '} render=${({ circuit }) => circuit.name} />` : '-'}</td>
-                  <td class="check-cell"><${CheckBadges} result=${checks.get(cable.id)} onOpen=${(anchor) => setCheckOpen({ id: cable.id, anchor })} /></td>
-                  <td><${StatusBadge} status=${cable.status} /></td>
+                  <td><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${protocolBadge(cable)}</td>
+                  ${show('conduits') && html`<td>${(cable.conduitIds || []).map((id) => conduitNameById.get(id) || '?').join(' > ') || '-'}</td>`}
+                  ${show('gauge') && html`<td>${formatGauge(cable.gauge, cable.gaugeUnit)}</td>`}
+                  ${show('length') && html`<td>${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>`}
+                  ${show('zone') && html`<td>${cable.zone || '-'}${(cable.tags || []).length ? html`<div class="meta">${cable.tags.join(', ')}</div>` : ''}</td>`}
+                  ${show('circuit') && html`<td>${here.length ? circuitNames(here) : '-'}</td>`}
+                  ${show('checks') && html`<td class="check-cell">${checkBadges(cable)}</td>`}
+                  ${show('status') && html`<td><${StatusBadge} status=${cable.status} /></td>`}
                   <td class="actions-cell"><div class="row-actions">
-                    <${IconButton} icon="edit" label="Edit" onClick=${() => { setNotice(null); setForm(cable) }} />
-                    <${IconButton} icon="duplicate" label="Duplicate" onClick=${() => { setNotice(null); setForm({ duplicateOf: cable }) }} />
-                    ${cable.status !== 'removed'
-                      ? html`<${IconButton} icon="remove" label="Remove" onClick=${() => removeCable(cable)} />`
-                      : html`<${IconButton} icon="purge" label="Delete permanently" onClick=${() => purgeCable(cable)} />`}
-                    <${IconButton} icon="attachments" label=${attachmentsId === cable.id ? 'Hide attachments' : 'Attachments'}
-                      active=${attachmentsId === cable.id} onClick=${() => setAttachmentsId(attachmentsId === cable.id ? null : cable.id)} />
-                    <${IconButton} icon="history" label=${historyId === cable.id ? 'Hide history' : 'History'}
-                      active=${historyId === cable.id} onClick=${() => setHistoryId(historyId === cable.id ? null : cable.id)} />
+                    <${IconButton} icon="edit" label="Edit" onClick=${() => editCable(cable)} />
+                    <${RowMenu} label="More actions" items=${menuItems(cable)} />
                   </div></td>
                 </tr>
               `]
+              const span = 6 + ['conduits', 'gauge', 'length', 'zone', 'circuit', 'checks', 'status'].filter(show).length
               if (attachmentsId === cable.id) {
-                rows.push(html`<tr key="${cable.id}-attachments"><td colspan="13"><${AttachmentList} ownerType="wireRun" ownerId=${cable.id} /></td></tr>`)
+                rows.push(html`<tr key="${cable.id}-attachments"><td colspan=${span}><${AttachmentList} ownerType="wireRun" ownerId=${cable.id} /></td></tr>`)
               }
               if (historyId === cable.id) {
-                rows.push(html`<tr key="${cable.id}-history"><td colspan="13"><${ChangeLog} kind="wireRun" id=${cable.id} /></td></tr>`)
+                rows.push(html`<tr key="${cable.id}-history"><td colspan=${span}><${ChangeLog} kind="wireRun" id=${cable.id} /></td></tr>`)
               }
               return rows
             })}
           </tbody>
         </table>
+        </div>
+      `}
+      ${visible.length > 0 && phone && html`
+        <div class="cable-cards">
+          <label class="check-inline cable-select-all">
+            <input type="checkbox" class="checkbox-input" checked=${allVisiblePicked} onChange=${toggleAllVisible} />
+            Select all shown
+          </label>
+          ${visible.map((cable) => {
+            const here = circuitsOfCable(cable.id, circuits)
+            const facts = [
+              cable.gauge ? formatGauge(cable.gauge, cable.gaugeUnit) : null,
+              cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : null,
+              cable.zone, (cable.tags || []).join(', ')
+            ].filter(Boolean)
+            return html`
+              <div class="card cable-card" key=${cable.id} data-testid="cable-card">
+                <div class="cable-card-head">
+                  ${pickBox(cable)}
+                  <div class="cable-card-title">
+                    <${RouteLink} tab="cables" id=${cable.id}>${cableTitle(cable, deviceNameById)}<//>${protocolBadge(cable)}
+                    ${cable.link && html` <span class="badge link-badge" data-testid="link-badge">${cable.link}</span>`}
+                    ${cable.status !== 'active' && html` <${StatusBadge} status=${cable.status} />`}
+                  </div>
+                  <${RowMenu} label="Actions" items=${[{ label: 'Edit', onClick: () => editCable(cable) }, ...menuItems(cable)]} />
+                </div>
+                <div class="cable-card-ends">
+                  <${DeviceLink} id=${cable.fromDeviceId} names=${deviceNameById} devices=${deviceById} />
+                  <span class="meta">to</span>
+                  <${DeviceLink} id=${cable.toDeviceId} names=${deviceNameById} devices=${deviceById} />
+                </div>
+                <div class="cable-card-facts meta">
+                  ${facts.join(' | ')}${here.length ? html`${facts.length ? ' | ' : ''}${circuitNames(here)}` : ''}
+                </div>
+                ${checkBadges(cable)}
+                ${attachmentsId === cable.id && html`<${AttachmentList} ownerType="wireRun" ownerId=${cable.id} />`}
+                ${historyId === cable.id && html`<${ChangeLog} kind="wireRun" id=${cable.id} />`}
+              </div>
+            `
+          })}
         </div>
       `}
       ${checkOpen && checks.get(checkOpen.id) && html`

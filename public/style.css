@@ -1378,3 +1378,23 @@ form.form-box .form-field { gap: 4px; }
   .stack-table td:empty { display: none; }
   .stack-table tr { padding: 6px 10px; box-sizing: border-box; }
 }
+/* The row menu and the phone cards of the Cables tab (plan 0053). */
+button.row-menu-btn { min-width: 48px; min-height: 48px; font-size: 22px; line-height: 1; padding: 0; }
+.row-menu-list { position: fixed; z-index: 40; overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); }
+.row-menu-list button { display: block; width: 100%; min-height: 48px; text-align: left; border: none; background: transparent; }
+.row-menu-list button:hover, .row-menu-list button:focus-visible { background: var(--surface-alt); }
+.cable-select-all { align-self: flex-start; margin: 0 0 8px; min-height: 32px; }
+.cable-card { padding: 10px 12px; }
+.cable-card-head { display: flex; align-items: center; gap: 10px; }
+.cable-card-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.cable-card-ends { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
+.cable-card-facts { margin-bottom: 4px; }
+/* Cables table on a mid-size screen: tighter cells, names and badges wrap, the actions stay in view. */
+.cables-table th, .cables-table td { padding: 8px 6px; }
+.cables-table .dev-label-text { white-space: normal; }
+.cables-table td:nth-child(2), .cables-table td:nth-child(3) { min-width: 8.5em; }
+.cables-table .check-badges { max-width: 9.5em; }
+.cables-table .check-badge { white-space: normal; text-align: left; }
+.cables-table td:last-child, .cables-table th:last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--border); }
+.cables-table th:last-child { background: var(--surface-alt); }
+.cables-table td:last-child:has(.row-menu-list) { z-index: 5; }
