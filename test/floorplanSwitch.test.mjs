@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  setFloorplanShown, floorplanShown, splitOn, loadSplit, saveSplit, SPLIT_STORAGE_KEY, shownPlans, missingAxisOffer
+  setFloorplanShown, floorplanShown, splitOn, loadSplit, saveSplit, SPLIT_STORAGE_KEY, shownPlans, missingAxisOffer,
+  loadPanel, savePanel, peekLine, PANEL_STORAGE_KEY
 } from '../public/floorplanSwitch.js'
 import { DEFAULT_SETTINGS } from '../public/settings.js'
 
@@ -56,4 +57,27 @@ test('a placement that leaves an axis unset offers the other view', () => {
   assert.deepEqual(missingAxisOffer({ x: 1, y: null, z: 3 }, 'side'), { view: 'top', axis: 'athwartships position' })
   assert.equal(missingAxisOffer({ x: 1, y: 2, z: 0 }, 'top'), null)
   assert.equal(missingAxisOffer({ x: 1, y: 0, z: 3 }, 'side'), null)
+})
+
+test('the panel choice is stored, and blocked storage is harmless', () => {
+  const items = new Map()
+  const storage = { getItem: (k) => items.get(k) ?? null, setItem: (k, v) => items.set(k, v) }
+  assert.equal(loadPanel(storage), null)
+  savePanel(false, storage)
+  assert.equal(items.get(PANEL_STORAGE_KEY), 'closed')
+  assert.equal(loadPanel(storage), 'closed')
+  savePanel(true, storage)
+  assert.equal(loadPanel(storage), 'open')
+  const blocked = { getItem () { throw new Error('blocked') }, setItem () { throw new Error('blocked') } }
+  assert.equal(loadPanel(blocked), null)
+  assert.doesNotThrow(() => savePanel(true, blocked))
+})
+
+test('the closed bottom sheet says what the tool is doing', () => {
+  assert.equal(peekLine({ tool: 'select', selected: 'Plotter' }), 'Selected: Plotter')
+  assert.equal(peekLine({ tool: 'select', selected: null }), 'Highlight, layers and plans')
+  assert.equal(peekLine({ tool: 'route', selected: 'C1' }), 'Route of C1')
+  assert.equal(peekLine({ tool: 'connect', selected: 'x', connectHint: 'Pick From.' }), 'Pick From.')
+  assert.match(peekLine({ tool: 'place', selected: null }), /Choose a device/)
+  assert.match(peekLine({ tool: 'live', selected: 'x' }), /switch/)
 })

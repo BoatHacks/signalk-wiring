@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useRef } from './vendor/preact-standalone.module.js'
+import { html, useState, useEffect, useLayoutEffect, useRef } from './vendor/preact-standalone.module.js'
 import { newId } from './ids.js'
 import { FloorplanLegend } from './floorplanLegend.js'
 import { deviceIconUrl } from './deviceIcons.js'
@@ -28,9 +28,9 @@ import { LiveLock, LiveReading, LiveBar } from './liveMarks.js'
 import { roleShape, shapePath } from './roles.js'
 import { visibleLabels, labelWidth, labelSide } from './floorLabels.js'
 import {
-  loadLayers, saveLayers, toggleLayer, toggleRole, roleShown, rolesPresent, layersChanged, focusSet, LAYER_SWITCHES
+  loadLayers, saveLayers, toggleLayer, toggleRole, roleShown, rolesPresent, focusSet, LAYER_SWITCHES
 } from './floorLayers.js'
-import { splitOn, loadSplit, saveSplit, shownPlans, missingAxisOffer } from './floorplanSwitch.js'
+import { splitOn, loadSplit, saveSplit, shownPlans, missingAxisOffer, loadPanel, savePanel, peekLine } from './floorplanSwitch.js'
 import { bundleRoutes, uncoveredPieces, bundleWidth } from './floorBundles.js'
 import { clusterMarkers, clusterRadius } from './floorCluster.js'
 import { placementBlock, isInside, childrenOf, contentsOf } from './enclosures.js'
@@ -218,12 +218,11 @@ function devicePosition (device) {
 // the drawing and everything overlaid on it share one coordinate space.
 // Markers and routes are drawn in that space from the boat coordinates
 // through the plan's calibration; edits convert back the same way.
-function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
+function PlanViewer ({ plan, data, ctx, actions, calibrating, onCalibrate, onSaved, onError }) {
   const svgRef = useRef(null)
   const [size, setSize] = useState(null)
   const [sizeError, setSizeError] = useState(null)
   const [box, setBox] = useState(null)
-  const [calibrating, setCalibrating] = useState(false)
   const [clicks, setClicks] = useState([])
   const [distance, setDistance] = useState('')
   const [flip, setFlip] = useState(false)
@@ -280,6 +279,9 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
       .catch((err) => { if (!cancelled) setSizeError(err.message) })
     return () => { cancelled = true }
   }, [imageUrl])
+
+  // Calibration is started from the panel (plan 0056), so start clean each time.
+  useEffect(() => { setClicks([]); setDistance('') }, [calibrating])
 
   if (sizeError) return html`<div class="error-banner">${sizeError}</div>`
   if (!size || !box) return html`<p class="meta">Loading drawing…</p>`
@@ -521,8 +523,7 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
     }
   }
 
-  const startCalibrating = () => { setCalibrating(true); setClicks([]); setDistance(''); onError(null) }
-  const stopCalibrating = () => { setCalibrating(false); setClicks([]) }
+  const stopCalibrating = () => { onCalibrate(false); setClicks([]) }
 
   const saveCalibration = async () => {
     try {
@@ -689,7 +690,6 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
   // distance is measured on screen, so zooming in splits a cluster. Only the
   // Select tool clusters: the other tools need to reach every device.
   const deviceMarks = []
-  const allMarks = [] // placed devices before the layer switches, for the role filter
   if (cal) {
     for (const device of data.devices) {
       // A device inside an enclosure is shown by the enclosure's marker.
@@ -699,7 +699,6 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
       const lit = ctx.deviceId === device.id || (members && members.deviceIds.has(device.id)) ||
         (ctx.run && (ctx.run.fromDeviceId === device.id || ctx.run.toDeviceId === device.id)) ||
         (ctx.connect && (ctx.connect.fromId === device.id || ctx.connect.toId === device.id))
-      allMarks.push({ device, px, lit: !!lit })
       if (!layers.devices || (!lit && !roleShown(layers, device.role))) continue
       deviceMarks.push({ device, px, lit: !!lit })
     }
@@ -737,51 +736,14 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
 
   return html`
     <div class="floorplan">
-      <h3>${plan.name} <span class="meta">(${plan.view === 'top' ? 'top-down' : 'side'})</span></h3>
-      <div class="row-actions">
-        <button onClick=${() => zoomAt(0.8)}>Zoom in</button>
-        <button onClick=${() => zoomAt(1.25)}>Zoom out</button>
-        <button onClick=${() => setBox({ ...size })}>Fit</button>
-        ${calibrating && html`<button onClick=${stopCalibrating}>Cancel calibration</button>`}
-        <details class="show-menu" data-testid="show-menu">
-          <summary class=${layersChanged(layers) ? 'changed' : ''}>Show</summary>
-          <div class="show-menu-body">
-            ${LAYER_SWITCHES.map((sw) => html`
-              <label class="inline" key=${sw.key}>
-                <input type="checkbox" data-testid=${'show-' + sw.key} checked=${layers[sw.key]} onChange=${() => ctx.setLayers(toggleLayer(layers, sw.key))} />
-                ${sw.label}
-              </label>
-            `)}
-            ${allMarks.length > 0 && html`
-              <div class="show-roles" data-testid="show-roles">
-                <span class="meta">Roles</span>
-                ${rolesPresent(allMarks.map((m) => m.device)).map((r) => html`
-                  <label class="inline" key=${r.value}>
-                    <input type="checkbox" data-testid=${'role-' + r.value} checked=${roleShown(layers, r.value)} onChange=${() => ctx.setLayers(toggleRole(layers, r.value))} />
-                    ${r.label}
-                  </label>
-                `)}
-              </div>
-            `}
-          </div>
-        </details>
-        <${FloorplanLegend} />
-        <details class="show-menu" data-testid="plan-settings">
-          <summary>Plan settings</summary>
-          <div class="show-menu-body plan-settings-body">
-            ${cal && html`<p class="meta" data-testid="plan-scale">Scale: ${cal.pxPerMeter.toFixed(2)} drawing units per meter. The bow is toward the ${lengthDirection(cal)} of this drawing. If that is wrong, or differs from your other plans, recalibrate.</p>`}
-            ${!calibrating && html`<button onClick=${startCalibrating}>${cal ? 'Recalibrate' : 'Calibrate'}</button>`}
-            <button onClick=${() => actions.removePlan(plan)}>Remove plan</button>
-          </div>
-        </details>
-      </div>
-
       ${!cal && !calibrating && html`
-        <p class="meta">Not calibrated yet. Open Plan settings and calibrate to give the drawing a real-world scale.</p>
+        <p class="meta floorplan-note">Not calibrated yet. Calibrate the drawing to give it a real-world scale.
+          <button onClick=${() => { onError(null); onCalibrate(true) }}>Calibrate</button></p>
       `}
 
       ${calibrating && html`
         <div class="calibrate-help">
+          <div class="row-actions"><button onClick=${stopCalibrating}>Cancel calibration</button></div>
           ${clicks.length === 0 && html`<p>1. Click the origin: the stern end of the boat (x = 0), for example the transom centerline, at your chosen height. Use the same origin on every plan.</p>`}
           ${clicks.length === 1 && html`<p>2. Click a second point toward the bow, far from the origin. Distances along the boat increase toward the bow, on every plan.</p>`}
           ${clicks.length === 2 && html`
@@ -942,6 +904,12 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
           <circle key=${'c' + i} cx=${x} cy=${y} r=${unit} class="calibration-point" />
         `)}
       </svg>
+      <div class="plan-title" data-testid="plan-title">${plan.name} <span class="meta">(${plan.view === 'top' ? 'top-down' : 'side'})</span></div>
+      <div class="canvas-buttons">
+        <button aria-label="Zoom in" title="Zoom in" onClick=${() => zoomAt(0.8)}>+</button>
+        <button aria-label="Zoom out" title="Zoom out" onClick=${() => zoomAt(1.25)}>−</button>
+        <button onClick=${() => setBox({ ...size })}>Fit</button>
+      </div>
       ${openCluster && html`
         <div class="cluster-list ${listDrag ? 'dragging' : ''}" data-testid="cluster-list"
           style=${listStyle(openCluster.px, openCluster.ids.length)}>
@@ -991,6 +959,8 @@ function PlanViewer ({ plan, data, ctx, actions, onSaved, onError }) {
   `
 }
 
+const TOOLS = [['select', 'Select'], ['place', 'Place device'], ['route', 'Draw route'], ['connect', 'Connect'], ['live', 'Live']]
+
 function Select({ label, value, onChange, options }) {
   return html`
     <label class="form-field compact"><span>${label}</span>
@@ -1038,6 +1008,12 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const [splitStored, setSplitStored] = useState(loadSplit)
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
   const [placeOffer, setPlaceOffer] = useState(null) // the axis a Place click left unset
+  const [panelStored, setPanelStored] = useState(loadPanel) // the Panel button's choice (wide screens)
+  const [panelForced, setPanelForced] = useState(false) // a tool opened a closed panel
+  const [sheetOpen, setSheetOpen] = useState(false) // the phone's bottom sheet
+  const [calibratingId, setCalibratingId] = useState(null)
+  const workspaceRef = useRef(null)
+  const [workspaceTop, setWorkspaceTop] = useState(0)
   const [tool, setTool] = useState('select')
   const [circuitId, setCircuitId] = useState(null)
   const [deviceId, setDeviceId] = useState(null)
@@ -1275,7 +1251,7 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const connectLengthUnit = settings.defaultLengthUnit || 'm'
   const connectLength = connect.waypoints.length ? measureConnection(connect.waypoints) : null
   const resetConnect = () => { setConnect(initialConnect()); setFinishing(null) }
-  const chooseTool = (id) => { setTool(id); setError(null); setPlaceOffer(null); if (id !== 'connect') resetConnect() }
+  const chooseTool = (id) => { setTool(id); setError(null); setPlaceOffer(null); setPanelForced(id !== 'select'); if (id !== 'connect') resetConnect() }
   const connectNames = Object.fromEntries(devices.map((d) => [d.id, d.name]))
 
   const createConnected = async (payload, id, withLength) => {
@@ -1329,6 +1305,16 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   }))
 
   useEffect(() => { setHint(null) }, [runId, tool])
+
+  // The workspace takes the window below the header and tabs (plan 0056).
+  useLayoutEffect(() => {
+    const el = workspaceRef.current
+    if (!el) return
+    const top = Math.round(el.getBoundingClientRect().top + window.scrollY)
+    if (top !== workspaceTop) setWorkspaceTop(top)
+  })
+  // The finish form of Connect needs room.
+  useEffect(() => { if (finishing) setSheetOpen(true) }, [!!finishing])
 
   // Keyboard: attached for as long as the tab is mounted, so it is gone when
   // another tab is shown. Re-attached every render to see the latest state.
@@ -1393,6 +1379,35 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
   const offerDevice = tool === 'place' && !split && placeOffer && placeOffer.deviceId === deviceId &&
     (placeOffer.view === 'side' ? sidePlan : topPlan) ? devicesById.get(deviceId) : null
 
+  const narrow = windowWidth <= 700
+  const panelShown = narrow || panelForced || panelStored !== 'closed'
+  const togglePanel = () => {
+    const open = !panelShown
+    savePanel(open)
+    setPanelStored(open ? 'open' : 'closed')
+    setPanelForced(false)
+  }
+  const calibrate = (plan, on) => {
+    setError(null)
+    if (!on) { setCalibratingId(null); return }
+    if (!panes.some((p) => p.id === plan.id)) (plan.view === 'side' ? pickSide : pickTop)(plan.id)
+    setCalibratingId(plan.id)
+    setSheetOpen(false)
+  }
+  const placedRoles = rolesPresent(liveDevices.filter((d) => !isInside(d) && isPlaced(d)))
+  const selectedName = run ? cableName(run, deviceNameById)
+    : conduit ? conduit.name
+      : bus ? bus.name
+        : deviceId && devicesById.get(deviceId) ? devicesById.get(deviceId).name : null
+  const barText = offerDevice
+    ? `The ${placeOffer.axis} of ${offerDevice.name} is not set yet.`
+    : peekLine({ tool, selected: selectedName, connectHint: connecting ? connectHint(connect, connectNames) : '' })
+  const toolName = TOOLS.find(([id]) => id === tool)[1]
+  const newPlanForm = () => html`<${NewPlanForm} onCreated=${(id) => {
+    const created = { id }
+    setTopId(id); setSideId(id); openedHere.current = id; onPlanChange(id); setShowNewPlan(false); reload(); return created
+  }} onError=${setError} />`
+
   return html`
     <div>
       ${error && html`<div class="error-banner">${error}</div>`}
@@ -1400,15 +1415,53 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
       ${!loading && active.length === 0 && html`<p class="meta">No plans yet. Add one below.</p>`}
 
       ${active.length > 0 && html`
+        <div class="floorplan-workspace" ref=${workspaceRef} style=${`--workspace-top: ${workspaceTop}px`}>
         <div class="floorplan-toolbar">
           <div class="row-actions">
-            ${[['select', 'Select'], ['place', 'Place device'], ['route', 'Draw route'], ['connect', 'Connect'], ['live', 'Live']].map(([id, label]) => html`
+            ${TOOLS.map(([id, label]) => html`
               <button key=${id} class=${tool === id ? 'active' : ''} data-testid=${'tool-' + id} onClick=${() => chooseTool(id)}>${label}</button>
             `)}
           </div>
+        ${active.length > 1 && html`
+          <div class="row-actions plan-picker" data-testid="plan-picker">
+            ${planGroup(topPlans, 'top', pickTop, 'Top views')}
+            ${planGroup(sidePlans, 'side', pickSide, 'Side views')}
+            ${canSplit && html`
+              <label class="inline split-switch">
+                <input type="checkbox" data-testid="split-switch" checked=${split} onChange=${(e) => setSplit(e.target.checked)} />
+                Split
+              </label>
+            `}
+          </div>
+        `}
+
+          <div class="row-actions panel-toggle">
+            <button data-testid="panel-toggle" class=${panelShown ? 'active' : ''} aria-pressed=${panelShown} onClick=${togglePanel}>Panel</button>
+          </div>
+        </div>
+
+        <div class="workspace-body">
+        <div class="floorplan-pair ${split ? 'split' : ''}">
+          ${panes.map((plan) => html`<${PlanViewer} key=${plan.id} plan=${plan} data=${data} ctx=${ctx}
+            actions=${actions} calibrating=${calibratingId === plan.id} onCalibrate=${(on) => calibrate(plan, on)}
+            onSaved=${reload} onError=${setError} />`)}
+        </div>
+
+        ${panelShown && html`
+        <aside class="floorplan-panel ${sheetOpen ? 'open' : ''} ${finishing && finishing.more ? 'wide' : ''}" data-testid="floorplan-panel">
+          <div class="sheet-bar" data-testid="sheet-bar">
+            <button class="sheet-toggle" data-testid="sheet-toggle" aria-expanded=${sheetOpen} onClick=${() => setSheetOpen((v) => !v)}>${toolName} ${sheetOpen ? '▾' : '▴'}</button>
+            ${!sheetOpen && tool === 'place'
+              ? html`${offerDevice ? html`<span class="sheet-text" onClick=${() => setSheetOpen(true)}>${barText}</span>` : html`<select aria-label="Device to place" value=${deviceId || ''} onChange=${(e) => setDeviceId(e.target.value || null)}>
+                  <option value="">Device to place</option>
+                  ${placeOptions.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
+                </select>`}`
+              : html`<span class="sheet-text" onClick=${() => setSheetOpen((v) => !v)}>${sheetOpen ? '' : barText}</span>`}
+          </div>
+          <div class="panel-body">
+          <div class="panel-section panel-tool" data-testid="panel-tool">
+
           <div class="toolbar-fields">
-            <${Select} label="Highlight circuit" value=${circuitId} options=${circuitOptions}
-              onChange=${(v) => { setCircuitId(v); setRunId(null); setWaypointIndex(null) }} />
             ${tool === 'place' && html`
               <${Select} label="Device to place" value=${deviceId} options=${placeOptions} onChange=${setDeviceId} />
             `}
@@ -1417,14 +1470,6 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
                 onChange=${(v) => { if (connect.stage === 'from') setConnect(connectPickDevice(connect, v)) }} />
               <${Select} label="To (load side)" value=${connect.toId} options=${deviceOptions}
                 onChange=${(v) => { if (connect.stage === 'to') setConnect(connectPickDevice(connect, v)) }} />
-            `}
-            ${tool !== 'place' && !connecting && html`
-              <${Select} label="Cable" value=${runId} options=${runOptions}
-                onChange=${(v) => { setRunId(v); setConduitId(null); setBusId(null); setWaypointIndex(null) }} />
-              <${Select} label="Conduit" value=${conduitId} options=${conduitOptions}
-                onChange=${(v) => { setConduitId(v); setRunId(null); setBusId(null); setWaypointIndex(null) }} />
-              <${Select} label="Backbone" value=${busId} options=${busOptions}
-                onChange=${(v) => { setBusId(v); setRunId(null); setConduitId(null); setWaypointIndex(null) }} />
             `}
           </div>
           ${tool === 'live' && html`<${LiveBar} live=${live} error=${live.error} />`}
@@ -1532,7 +1577,42 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
               </div>
             </div>
           `}
-        </div>
+          </div>
+
+          <div class="panel-section" data-testid="panel-highlight">
+            <h4>Highlight</h4>
+            <${Select} label="Circuit" value=${circuitId} options=${circuitOptions}
+              onChange=${(v) => { setCircuitId(v); setRunId(null); setWaypointIndex(null) }} />
+            ${tool !== 'place' && !connecting && html`
+              <${Select} label="Cable" value=${runId} options=${runOptions}
+                onChange=${(v) => { setRunId(v); setConduitId(null); setBusId(null); setWaypointIndex(null) }} />
+              <${Select} label="Conduit" value=${conduitId} options=${conduitOptions}
+                onChange=${(v) => { setConduitId(v); setRunId(null); setBusId(null); setWaypointIndex(null) }} />
+              <${Select} label="Backbone" value=${busId} options=${busOptions}
+                onChange=${(v) => { setBusId(v); setRunId(null); setConduitId(null); setWaypointIndex(null) }} />
+            `}
+          </div>
+
+          <div class="panel-section" data-testid="panel-show">
+            <h4>Show</h4>
+            ${LAYER_SWITCHES.map((sw) => html`
+              <label class="inline" key=${sw.key}>
+                <input type="checkbox" data-testid=${'show-' + sw.key} checked=${layers[sw.key]} onChange=${() => setLayers(toggleLayer(layers, sw.key))} />
+                ${sw.label}
+              </label>
+            `)}
+            ${placedRoles.length > 0 && html`
+              <div class="show-roles" data-testid="show-roles">
+                <span class="meta">Roles</span>
+                ${placedRoles.map((r) => html`
+                  <label class="inline" key=${r.value}>
+                    <input type="checkbox" data-testid=${'role-' + r.value} checked=${roleShown(layers, r.value)} onChange=${() => setLayers(toggleRole(layers, r.value))} />
+                    ${r.label}
+                  </label>
+                `)}
+              </div>
+            `}
+          </div>
 
         ${unroutedBus.length > 0 && html`
           <details class="unrouted" data-testid="unrouted-buses">
@@ -1564,30 +1644,33 @@ export function FloorplanTab ({ renderCableForm, planId = null, onPlanChange = (
           </details>
         `}
 
-        ${active.length > 1 && html`
-          <div class="row-actions plan-picker" data-testid="plan-picker">
-            ${planGroup(topPlans, 'top', pickTop, 'Top views')}
-            ${planGroup(sidePlans, 'side', pickSide, 'Side views')}
-            ${canSplit && html`
-              <label class="inline split-switch">
-                <input type="checkbox" data-testid="split-switch" checked=${split} onChange=${(e) => setSplit(e.target.checked)} />
-                Split
-              </label>
-            `}
-          </div>
-        `}
+          <${FloorplanLegend} />
 
-        <div class="floorplan-pair ${split ? 'split' : ''}">
-          ${panes.map((plan) => html`<${PlanViewer} key=${plan.id} plan=${plan} data=${data} ctx=${ctx}
-            actions=${actions} onSaved=${reload} onError=${setError} />`)}
+          <details class="panel-section" data-testid="panel-plans">
+            <summary>Plans</summary>
+            ${active.map((p) => html`
+              <div class="panel-plan" key=${p.id} data-testid="panel-plan">
+                <strong>${p.name}</strong> <span class="meta">(${p.view === 'top' ? 'top-down' : 'side'})</span>
+                ${p.calibration
+                  ? html`<p class="meta" data-testid="plan-scale">Scale: ${p.calibration.pxPerMeter.toFixed(2)} drawing units per meter. The bow is toward the ${lengthDirection(p.calibration)} of this drawing. If that is wrong, or differs from your other plans, recalibrate.</p>`
+                  : html`<p class="meta">Not calibrated yet.</p>`}
+                <div class="row-actions">
+                  <button onClick=${() => calibrate(p, true)}>${p.calibration ? 'Recalibrate' : 'Calibrate'}</button>
+                  <button onClick=${() => actions.removePlan(p)}>Remove plan</button>
+                </div>
+              </div>
+            `)}
+            ${!showNewPlan && html`<div class="row-actions"><button data-testid="add-plan-open" onClick=${() => setShowNewPlan(true)}>Add a plan</button></div>`}
+            ${showNewPlan && newPlanForm()}
+          </details>
+          </div>
+        </aside>
+        `}
+        </div>
         </div>
       `}
 
-      ${active.length > 0 && !showNewPlan && html`<div class="row-actions"><button data-testid="add-plan-open" onClick=${() => setShowNewPlan(true)}>Add a plan</button></div>`}
-      ${(active.length === 0 || showNewPlan) && html`<${NewPlanForm} onCreated=${(id) => {
-        const created = { id }
-        setTopId(id); setSideId(id); openedHere.current = id; onPlanChange(id); setShowNewPlan(false); reload(); return created
-      }} onError=${setError} />`}
+      ${!loading && active.length === 0 && newPlanForm()}
     </div>
   `
 }

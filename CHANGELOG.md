@@ -14,6 +14,7 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 - The device page shows its facts as labelled fields, and History sits at the foot of the page.
 - Cable names are links to the cable page: the Cables table, circuit and conduit pages, the Dashboard findings (which used to open the circuit), the Changes tab and the Zones page.
+- The Floorplan is a workspace: one toolbar row, the drawing filling the rest of the window, and a side panel on the right (a bottom sheet on a phone) with the tool's inputs, the highlight filters, the layer switches, the not drawn lists, the legend and the plan setup. Zoom in, Zoom out and Fit float on the drawing.
 - The Floorplan shows one plan at a time, picked from one row of top and side views. A "Split" switch shows a top view and a side view side by side; it is on by default from 1200 px of window width and the browser remembers the choice. When a Place device click leaves an axis unset in single view, a notice offers the other view or split.
 
 ## [0.9.8] - 2026-12-22

@@ -5,7 +5,7 @@
 // and counts that mention the floorplan read it.
 //
 // Which plans the page draws (plan 0055): one at a time, or a top view and a
-// side view in split.
+// side view in split. And the side panel of the workspace (plan 0056).
 
 let shown = true
 
@@ -55,4 +55,32 @@ export function missingAxisOffer (position, view) {
   if (view === 'top' && position.z == null) return { view: 'side', axis: 'height' }
   if (view === 'side' && position.y == null) return { view: 'top', axis: 'athwartships position' }
   return null
+}
+
+export const PANEL_STORAGE_KEY = 'signalk-wiring-floorplan-panel'
+
+// The Panel button's stored choice ('open' or 'closed'), null when unset.
+export function loadPanel (storage) {
+  try {
+    const value = (storage || globalThis.localStorage).getItem(PANEL_STORAGE_KEY)
+    return value === 'open' || value === 'closed' ? value : null
+  } catch (_) {
+    return null
+  }
+}
+
+export function savePanel (open, storage) {
+  try {
+    (storage || globalThis.localStorage).setItem(PANEL_STORAGE_KEY, open ? 'open' : 'closed')
+  } catch (_) { /* storage blocked: the choice lasts for the page */ }
+}
+
+// The one line of the phone's closed bottom sheet.
+export function peekLine ({ tool, selected, connectHint }) {
+  if (tool === 'connect') return connectHint
+  if (tool === 'live') return 'Click a lamp or consumer to switch it.'
+  if (tool === 'route') return selected ? `Route of ${selected}` : 'Choose a cable, then click waypoints.'
+  if (selected) return `Selected: ${selected}`
+  if (tool === 'place') return 'Choose a device, then click a plan.'
+  return 'Highlight, layers and plans'
 }

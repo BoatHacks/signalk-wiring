@@ -1,4 +1,4 @@
-// The Floorplan legend and the plan settings disclosure body (plan 0041).
+// The Floorplan legend, a folded section of the workspace panel (plans 0041, 0056).
 // A small static legend: what the dot colors, numbered badges, line styles and
 // edge arrows on a plan mean. Always available, not only in Live mode.
 import { html } from './vendor/preact-standalone.module.js'
@@ -10,9 +10,9 @@ const ROLE_SWATCHES = [
 
 export function FloorplanLegend () {
   return html`
-    <details class="show-menu legend-menu" data-testid="floorplan-legend">
+    <details class="panel-section" data-testid="floorplan-legend">
       <summary>Legend</summary>
-      <div class="show-menu-body legend-body">
+      <div class="legend-body">
         <div class="legend-row"><span class="meta">Device dots</span>
           <span class="legend-swatches">${ROLE_SWATCHES.map(([role, label]) => html`
             <span class="legend-item" key=${role}><${RoleShape} role=${role} size=${14} />${label}</span>`)}
