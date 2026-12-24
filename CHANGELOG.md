@@ -7,6 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- Cable checks count a shared reading once: a group calibration figure, or a live meter that several consumers share, was added once per consumer and could report a cable as too small.
 - Turning on demo mode no longer loses data: `plans/` and `attachments/` are now backed up too (`plans.before-demo/`, `attachments.before-demo/`), and the database backup includes changes not yet written from the `-wal` file.
 
 ### Added
