@@ -5,14 +5,37 @@ import { cleanConnector, describeConnector } from './connectors.js'
 // fuses and breakers, a nominal voltage on batteries and sources, a power
 // factor on consumers of an AC circuit, and terminals.
 
+const NMEA_TYPE = /nmea\s*2000|n2k|instrument|transducer|\bais\b/i
+const SWITCH_TYPE = /relay|switch|breaker/i
+
+// Set now, or set when the form was opened, so clearing it does not hide it.
+const isSet = (values, context, key) => Boolean(values[key] || (context.initial && context.initial[key]))
+
 // Whether a field applies to the device being edited.
 //   values: the form values so far (role, terminals);
 //   context.acDeviceIds: ids of devices whose circuit is AC (from the derived circuits);
-//   context.deviceId: the device being edited, if it exists yet.
+//   context.deviceId: the device being edited, if it exists yet;
+//   context.initial: the stored record; context.onBus: it is on a bus;
+//   context.revealPaths: the user asked for the switch and meter paths.
 export function deviceFieldVisible (key, values, context = {}) {
   const role = values.role || 'consumer'
   switch (key) {
-    case 'len': return role !== 'enclosure' && role !== 'ground'
+    // LEN is for NMEA 2000: a port, a place on a bus, a type that says so or
+    // an LEN already set (0 is what a new device used to start with).
+    case 'len': {
+      if (role === 'enclosure' || role === 'ground') return false
+      const hasPort = (values.terminals || []).some((t) => t && (t.port === NMEA2000_PORT || t.name === NMEA2000_PORT))
+      return hasPort || Boolean(context.onBus) || Number(context.initial && context.initial.len) > 0 ||
+        NMEA_TYPE.test(String(values.type || ''))
+    }
+    // A switch or meter path: the roles and types it applies to, a path that is
+    // set, or one the user asked to add.
+    case 'switchPath':
+      return Boolean(context.revealPaths) || isSet(values, context, 'switchPath') ||
+        role === 'distribution' || role === 'converter' || SWITCH_TYPE.test(String(values.type || ''))
+    case 'meterPath': case 'meterUnit':
+      return Boolean(context.revealPaths) || isSet(values, context, 'meterPath') ||
+        ['distribution', 'converter', 'storage', 'source'].includes(role) || /shunt/i.test(String(values.type || ''))
     case 'tripRatingA': return role === 'distribution'
     // Only an enclosure's contents carry power, so the power fields do not apply to it.
     case 'ratedPowerW': case 'current': return role !== 'enclosure' && role !== 'ground'

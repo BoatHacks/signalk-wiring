@@ -1398,3 +1398,16 @@ button.row-menu-btn { min-width: 48px; min-height: 48px; font-size: 22px; line-h
 .cables-table td:last-child, .cables-table th:last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 0 var(--border); }
 .cables-table th:last-child { background: var(--surface-alt); }
 .cables-table td:last-child:has(.row-menu-list) { z-index: 5; }
+/* The device form (plan 0054): sections, help on demand, checkbox rows, short numbers. */
+.form-section { border-top: 1px solid var(--border); padding-top: 4px; }
+button.form-section-title { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 0; border: none; background: transparent; text-align: left; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted-strong); }
+button.form-section-title::before { content: '\25B8'; }
+button.form-section-title[aria-expanded="true"]::before { content: '\25BE'; }
+.form-section-body { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+button.help-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; font-size: 12px; margin-left: 4px; vertical-align: middle; }
+.help-text { display: block; }
+.form-field.check-row { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.form-field.check-row .checkbox-input { order: -1; align-self: center; width: 18px; height: 18px; }
+.form-field.check-row .hint { flex-basis: 100%; }
+.inline-form .form-field input[type="number"] { width: 11em; max-width: 100%; align-self: flex-start; }
+.form-section:first-of-type { border-top: none; }

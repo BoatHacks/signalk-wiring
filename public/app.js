@@ -64,6 +64,7 @@ import { checkAll } from './cableChecks.js'
 import { CheckBadges, CheckPopover, CheckReasoning, limitsFrom } from './cableCheckView.js'
 import { cablesOfDevice, circuitsOfDevice, shownOn } from './deviceHub.js'
 import { hiddenColumns } from './cableList.js'
+import { preferredGaugeUnit, rememberGaugeUnit } from './gaugeUnit.js'
 import { RowMenu } from './rowMenu.js'
 import { StatusBadge as MarkBadge } from './statusBadge.js'
 import { canBeIcon, iconChoice, attachmentKind } from './deviceIcons.js'
@@ -445,7 +446,27 @@ function ColorSwatch ({ label, color }) {
 // "a handful of inputs, Save/Cancel, an error banner on failure" with
 // different field lists, so this covers all three rather than
 // duplicating the submit/error/loading handling three times.
-function Form ({ fields, initial, onSubmit, onCancel, submitLabel = 'Save', context, onFieldChange }) {
+// Whether a stored record holds a value for a field, not counting the defaults.
+function holdsValue (initial, f) {
+  const v = initial ? initial[f.key] : null
+  if (f.key === 'len') return Number(v) > 0
+  if (Array.isArray(v)) return v.length > 0
+  return v !== null && v !== undefined && v !== '' && v !== false
+}
+
+function Form ({ fields, initial, onSubmit, onCancel, submitLabel = 'Save', context: given, onFieldChange, sections }) {
+  const [revealPaths, setRevealPaths] = useState(false)
+  const context = sections ? { ...given, initial, revealPaths } : given
+  const [openSections, setOpenSections] = useState(() => new Set((sections || [])
+    .filter((sec) => sec.open || fields.some((f) => f.section === sec.id && holdsValue(initial, f)))
+    .map((sec) => sec.id)))
+  const [openHelp, setOpenHelp] = useState(() => new Set())
+  const toggled = (set, id) => {
+    const next = new Set(set)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  }
   const [values, setValues] = useState(() => {
     const v = {}
     for (const f of fields) {
@@ -508,12 +529,9 @@ function Form ({ fields, initial, onSubmit, onCancel, submitLabel = 'Save', cont
     }
   }
 
-  return html`
-    <form class="inline-form" onSubmit=${submit}>
-      <${ErrorBanner} message=${error} />
-      ${fields.filter((f) => !f.showWhen || f.showWhen(values, context)).map((f, i, shown) => html`
-        ${f.group && (i === 0 || shown[i - 1].group !== f.group) && html`<div class="form-group-title" key=${'group-' + f.group}>${f.group}</div>`}
-        <label class="form-field" key=${f.key}>
+  const drawFields = (list) => list.map((f, i) => html`
+        ${f.group && (i === 0 || list[i - 1].group !== f.group) && html`<div class="form-group-title" key=${'group-' + f.group}>${f.group}</div>`}
+        <label class=${'form-field' + (f.type === 'checkbox' ? ' check-row' : '')} key=${f.key}>
           <span>${f.label}${f.required ? ' *' : ''}</span>
           ${f.type === 'terminals' && html`
             <${TerminalsEditor} value=${values[f.key]} role=${values.role} type=${values.type} onChange=${(v) => setField(f.key, v)} />
@@ -590,9 +608,36 @@ function Form ({ fields, initial, onSubmit, onCancel, submitLabel = 'Save', cont
               onInput=${(e) => setField(f.key, e.target.value)}
             />
           `}
-          ${f.hint && html`<small class="hint">${f.hint}</small>`}
+          ${f.hint && html`<small class="hint">${f.hint}${f.help && html` <button type="button" class="help-btn" aria-expanded=${openHelp.has(f.key) ? 'true' : 'false'}
+            aria-label=${'More about ' + f.label} onClick=${(e) => { e.preventDefault(); setOpenHelp((o) => toggled(o, f.key)) }}>?</button>`}</small>`}
+          ${f.help && openHelp.has(f.key) && html`<small class="hint help-text">${f.help}</small>`}
         </label>
-      `)}
+      `)
+  const shown = fields.filter((f) => !f.showWhen || f.showWhen(values, context))
+  const drawSection = (sec) => {
+    const list = shown.filter((f) => f.section === sec.id)
+    const role = values.role || 'consumer'
+    const canReveal = sec.revealPaths && !revealPaths && role !== 'enclosure' && role !== 'ground' &&
+      !(list.some((f) => f.key === 'switchPath') && list.some((f) => f.key === 'meterPath'))
+    if (list.length === 0 && !canReveal) return null
+    return html`
+      <div class="form-section" key=${sec.id} data-testid=${'section-' + sec.id}>
+        <button type="button" class="form-section-title" aria-expanded=${openSections.has(sec.id) ? 'true' : 'false'}
+          onClick=${() => setOpenSections((o) => toggled(o, sec.id))}>${sec.title}</button>
+        ${openSections.has(sec.id) && html`
+          <div class="form-section-body">
+            ${drawFields(list)}
+            ${canReveal && html`<button type="button" class="link-btn" data-testid="reveal-paths" onClick=${() => setRevealPaths(true)}>${list.some((f) => f.key === 'switchPath') ? 'Add a meter path' : list.some((f) => f.key === 'meterPath') ? 'Add a switch path' : 'Add a switch or meter path'}</button>`}
+          </div>
+        `}
+      </div>
+    `
+  }
+
+  return html`
+    <form class="inline-form" onSubmit=${submit}>
+      <${ErrorBanner} message=${error} />
+      ${sections ? sections.map(drawSection) : drawFields(shown)}
       <div class="form-actions">
         <button type="submit" disabled=${saving}>${saving ? 'Saving…' : submitLabel}</button>
         <button type="button" onClick=${onCancel} disabled=${saving}>Cancel</button>
@@ -823,94 +868,105 @@ function batteryDefaults (key, value, values, touched) {
 }
 
 const DEVICE_FIELDS = [
-  { key: 'name', label: 'Name', type: 'text', required: true },
+  { key: 'name', section: 'basics', label: 'Name', type: 'text', required: true },
   {
-    key: 'role',
+    key: 'role', section: 'basics',
     label: 'Role',
     type: 'select',
     options: ROLES.map((r) => ({ value: r.value, label: r.label })),
     defaultValue: 'consumer',
     noBlank: true,
-    hint: 'Consumer uses power. Source supplies it (solar, shore power, generator, hydro, wind, alternator). Storage is batteries. Distribution is switches, breakers, bus bars and panels. Converter is inverters, chargers and DC-DC. Enclosure is a breaker box, panel or cabinet that holds other devices. Put the specific kind in Type.'
+    hint: 'What the device does in the wiring.',
+    help: 'Consumer uses power. Source supplies it (solar, shore power, generator, hydro, wind, alternator). Storage is batteries. Distribution is switches, breakers, bus bars and panels. Converter is inverters, chargers and DC-DC. Enclosure is a breaker box, panel or cabinet that holds other devices. Put the specific kind in Type.'
   },
   {
-    key: 'type',
+    key: 'type', section: 'basics',
     label: 'Type',
     type: 'deviceType',
-    hint: 'The kind of device, for example Solar panel or Bilge pump. Pick one, or choose Add type for anything not listed.'
+    hint: 'The kind of device, such as Solar panel or Bilge pump.',
+    help: 'The kind of device, for example Solar panel or Bilge pump. Pick one, or choose Add type for anything not listed.'
   },
   {
-    key: 'parentId',
+    key: 'parentId', section: 'basics',
     label: 'Inside',
     type: 'enclosurePick',
-    hint: 'The breaker box, panel or cabinet this device sits in. A device inside an enclosure is not placed on the floorplan, and its cables show on the enclosure\'s inside schematic. Leave it empty for a device that stands on its own.'
+    hint: 'The box, panel or cabinet it sits in, if any.',
+    help: 'The breaker box, panel or cabinet this device sits in. A device inside an enclosure is not placed on the floorplan, and its cables show on the enclosure\'s inside schematic. Leave it empty for a device that stands on its own.'
   },
   {
-    key: 'zoneId',
+    key: 'zoneId', section: 'basics',
     label: 'Zone',
     type: 'zone',
-    hint: 'Where it is: an area such as salon or aft cabin. Used for filtering. Put access hints in Notes.'
+    hint: 'Where it is, such as salon or aft cabin.',
+    help: 'Where it is: an area such as salon or aft cabin. Used for filtering. Put access hints in Notes.'
   },
   {
-    key: 'tags',
+    key: 'tags', section: 'basics',
     label: 'Tags',
     type: 'tags',
-    hint: 'Anything else you want to group by, such as an audio zone. Free text, several allowed, separated by commas.'
+    hint: 'Anything else to group by, comma separated.',
+    help: 'Anything else you want to group by, such as an audio zone. Free text, several allowed, separated by commas.'
   },
   {
-    key: 'current',
+    key: 'current', section: 'electrical',
     label: 'Current',
     type: 'select',
     options: [{ value: 'ac', label: 'AC' }, { value: 'dc', label: 'DC' }],
     blankLabel: 'Either',
     clearable: true,
     showWhen: (values, ctx) => deviceFieldVisible('current', values, ctx),
-    hint: 'Whether this device is AC or DC. Cables drawn to it get the matching cable type, and a warning appears when the two ends disagree. Starts from the type (a battery is DC, a shore power inlet AC). Leave it on Either for converters and for devices whose terminals say it already.'
+    hint: 'AC or DC. Leave on Either for converters.',
+    help: 'Whether this device is AC or DC. Cables drawn to it get the matching cable type, and a warning appears when the two ends disagree. Starts from the type (a battery is DC, a shore power inlet AC). Leave it on Either for converters and for devices whose terminals say it already.'
   },
-  { key: 'ratedPowerW', label: 'Rated power (W)', type: 'number', showWhen: (values, ctx) => deviceFieldVisible('ratedPowerW', values, ctx) },
+  { key: 'ratedPowerW', section: 'electrical', label: 'Rated power (W)', type: 'number', showWhen: (values, ctx) => deviceFieldVisible('ratedPowerW', values, ctx) },
   {
-    key: 'len',
+    key: 'len', section: 'nmea',
     label: 'LEN (load equivalency number)',
     type: 'number',
     clearable: true,
     newDefault: 0,
     showWhen: (values, ctx) => deviceFieldVisible('len', values, ctx),
-    hint: 'For an NMEA 2000 device, printed on it or in its manual. 1 LEN is 50 mA. A new device starts at 0. Empty means unknown; the bus checks then say they cannot check.'
+    hint: 'NMEA 2000 load: 1 LEN is 50 mA.',
+    help: 'For an NMEA 2000 device, printed on it or in its manual. 1 LEN is 50 mA. A new device starts at 0. Empty means unknown; the bus checks then say they cannot check.'
   },
   {
-    key: 'tripRatingA',
+    key: 'tripRatingA', section: 'electrical',
     label: 'Trip rating (A)',
     type: 'number',
     clearable: true,
     showWhen: (values, ctx) => deviceFieldVisible('tripRatingA', values, ctx),
-    hint: 'Read it off the fuse or breaker. A device with a rating protects the circuit it feeds; a switch or bus bar has none and only passes it through.'
+    hint: 'Read it off the fuse or breaker.',
+    help: 'Read it off the fuse or breaker. A device with a rating protects the circuit it feeds; a switch or bus bar has none and only passes it through.'
   },
   ...[
-    ['ratedAcA', 'AC rated current (A)', 'Printed on the device, for the AC side. Leave empty for a DC device.'],
+    ['ratedAcA', 'AC rated current (A)', 'Printed on the device, AC side.', 'Printed on the device, for the AC side. Leave empty for a DC device.'],
     ['ratedAcV', 'AC rated voltage (V)', null],
-    ['ratedDcA', 'DC rated current (A)', 'Printed on the device, for the DC side. Leave empty for an AC device. The trip rating above is separate: it is what makes a device protect a circuit.'],
+    ['ratedDcA', 'DC rated current (A)', 'Printed on the device, DC side.', 'Printed on the device, for the DC side. Leave empty for an AC device. The trip rating above is separate: it is what makes a device protect a circuit.'],
     ['ratedDcV', 'DC rated voltage (V)', null]
-  ].map(([key, label, hint]) => ({
+  ].map(([key, label, hint, help]) => ({
     key,
     label,
     type: 'number',
     clearable: true,
     group: 'Ratings',
+    help,
+    section: 'electrical',
     showWhen: (values, ctx) => deviceFieldVisible(key, values, ctx),
     ...(hint ? { hint } : {})
   })),
   {
-    key: 'chemistry',
+    key: 'chemistry', section: 'electrical',
     label: 'Chemistry',
     type: 'select',
     options: CHEMISTRIES.map((c) => ({ value: c, label: CHEMISTRY_LABELS[c] })),
     blankLabel: 'Either',
     clearable: true,
     showWhen: (values) => batteryFieldVisible('chemistry', values),
-    hint: 'Choosing one fills Nominal voltage and Usable (%) with usual values until you set them yourself.'
+    hint: 'Fills in usual voltage and usable share.',
+    help: 'Choosing one fills Nominal voltage and Usable (%) with usual values until you set them yourself.'
   },
   {
-    key: 'purpose',
+    key: 'purpose', section: 'electrical',
     label: 'Purpose',
     type: 'select',
     options: PURPOSES.map((p) => ({ value: p, label: PURPOSE_LABELS[p] })),
@@ -919,7 +975,7 @@ const DEVICE_FIELDS = [
     showWhen: (values) => batteryFieldVisible('purpose', values)
   },
   {
-    key: 'capacityAh',
+    key: 'capacityAh', section: 'electrical',
     label: 'Capacity (Ah)',
     type: 'number',
     clearable: true,
@@ -927,15 +983,16 @@ const DEVICE_FIELDS = [
     hint: 'The amp-hours of this one battery.'
   },
   {
-    key: 'usablePercent',
+    key: 'usablePercent', section: 'electrical',
     label: 'Usable (%)',
     type: 'number',
     clearable: true,
     showWhen: (values) => batteryFieldVisible('usablePercent', values),
-    hint: 'How much of the capacity you plan to use, for example 50 for lead-acid and 80 for LiFePO4.'
+    hint: 'Share of the capacity you plan to use.',
+    help: 'How much of the capacity you plan to use, for example 50 for lead-acid and 80 for LiFePO4.'
   },
   {
-    key: 'nominalVoltage',
+    key: 'nominalVoltage', section: 'electrical',
     label: 'Nominal voltage (V)',
     type: 'number',
     clearable: true,
@@ -943,138 +1000,155 @@ const DEVICE_FIELDS = [
     hint: 'The voltage this battery or source supplies. Circuits fed from it take this voltage.'
   },
   {
-    key: 'makeModel',
+    key: 'makeModel', section: 'electrical',
     label: 'Make and model',
     type: 'text',
     showWhen: (values) => batteryFieldVisible('makeModel', values)
   },
   {
-    key: 'installedOn',
+    key: 'installedOn', section: 'electrical',
     label: 'Installed on',
     type: 'date',
     showWhen: (values) => batteryFieldVisible('installedOn', values)
   },
   {
-    key: 'monitorDeviceId',
+    key: 'monitorDeviceId', section: 'signalk',
     label: 'Monitored by',
     type: 'devicePick',
     showWhen: (values) => batteryFieldVisible('monitorDeviceId', values),
-    hint: 'The shunt or battery monitor that measures this battery. Its paths are used when this battery has none of its own.'
+    hint: 'The shunt or monitor that measures it.',
+    help: 'The shunt or battery monitor that measures this battery. Its paths are used when this battery has none of its own.'
   },
   {
-    key: 'voltagePath',
+    key: 'voltagePath', section: 'signalk',
     label: 'Voltage path',
     type: 'signalkPath',
     placeholder: 'e.g. electrical.batteries.house.voltage',
     showWhen: (values) => batteryFieldVisible('voltagePath', values)
   },
   {
-    key: 'currentPath',
+    key: 'currentPath', section: 'signalk',
     label: 'Current path',
     type: 'signalkPath',
     placeholder: 'e.g. electrical.batteries.house.current',
     showWhen: (values) => batteryFieldVisible('currentPath', values)
   },
   {
-    key: 'socPath',
+    key: 'socPath', section: 'signalk',
     label: 'State of charge path',
     type: 'signalkPath',
     placeholder: 'e.g. electrical.batteries.house.capacity.stateOfCharge',
     showWhen: (values) => batteryFieldVisible('socPath', values)
   },
   {
-    key: 'timeRemainingPath',
+    key: 'timeRemainingPath', section: 'signalk',
     label: 'Time remaining path',
     type: 'signalkPath',
     placeholder: 'e.g. electrical.batteries.house.capacity.timeRemaining',
     showWhen: (values) => batteryFieldVisible('timeRemainingPath', values),
-    hint: 'Suggested from the state of charge path. Leave empty when the monitor does not report it.'
+    hint: 'Leave empty if the monitor does not report it.',
+    help: 'Suggested from the state of charge path. Leave empty when the monitor does not report it.'
   },
   {
-    key: 'powerFactor',
+    key: 'powerFactor', section: 'electrical',
     label: 'Power factor',
     type: 'number',
     clearable: true,
     showWhen: (values, ctx) => deviceFieldVisible('powerFactor', values, ctx),
-    hint: 'Between 0 and 1. Applied to the load check on AC circuits; left blank it counts as 1.'
+    hint: '0 to 1, for AC load checks.',
+    help: 'Between 0 and 1. Applied to the load check on AC circuits; left blank it counts as 1.'
   },
   {
-    key: 'terminals',
+    key: 'terminals', section: 'electrical',
     label: 'Terminals',
     type: 'terminals',
     showWhen: (values, ctx) => deviceFieldVisible('terminals', values, ctx),
-    hint: 'Only needed where they remove ambiguity: a converter (give each terminal the port it belongs to, for example DC in or AC out, or PV in and Battery on an MPPT charger), a battery with several posts, a fuse block.'
+    hint: 'Only where they remove ambiguity.',
+    help: 'Only needed where they remove ambiguity: a converter (give each terminal the port it belongs to, for example DC in or AC out, or PV in and Battery on an MPPT charger), a battery with several posts, a fuse block.'
   },
   {
-    key: 'signalkPath',
+    key: 'signalkPath', section: 'signalk',
     label: 'SignalK path',
     type: 'signalkPath',
     placeholder: 'e.g. electrical.switches.anchorLight',
-    hint: 'For a Shunt, this is where its current readings come from, unless a Meter path is set below.'
+    hint: 'The SignalK data of this device.',
+    help: 'For a Shunt, this is where its current readings come from, unless a Meter path is set below.'
   },
   {
-    key: 'switchPath',
+    key: 'switchPath', section: 'signalk',
+    showWhen: (values, ctx) => deviceFieldVisible('switchPath', values, ctx),
     label: 'Switch path',
     type: 'signalkPath',
     clearable: true,
     placeholder: 'e.g. electrical.switches.bank.0.3.state',
-    hint: 'Only for a relay, switch or breaker module the plugin may turn on and off, or a device that switches itself. The SignalK path that holds its on or off state. Every consumer fed through it can then be switched from the Live view.'
+    hint: 'The on or off state the plugin may switch.',
+    help: 'Only for a relay, switch or breaker module the plugin may turn on and off, or a device that switches itself. The SignalK path that holds its on or off state. Every consumer fed through it can then be switched from the Live view.'
   },
   {
-    key: 'confirmSwitching',
+    key: 'confirmSwitching', section: 'signalk',
     label: 'Confirm before switching',
     type: 'checkbox',
-    hint: 'Ask "are you sure" before this device (or anything on the same switch) is turned on or off from the app. Starts on for devices that look critical, such as a bilge pump, refrigerator, autopilot, navigation light or windlass. The type is free text, so check it for your own critical devices.'
+    hint: 'Ask before switching from the app.',
+    help: 'Ask "are you sure" before this device (or anything on the same switch) is turned on or off from the app. Starts on for devices that look critical, such as a bilge pump, refrigerator, autopilot, navigation light or windlass. The type is free text, so check it for your own critical devices.'
   },
   {
-    key: 'neverRemote',
+    key: 'neverRemote', section: 'signalk',
     label: 'Never switch remotely',
     type: 'checkbox',
-    hint: 'The app and the calibration refuse to switch this device, and the Live view shows it with a lock. A switch shared with a locked device is locked too, since turning it off would turn the locked device off.'
+    hint: 'The app will not switch it.',
+    help: 'The app and the calibration refuse to switch this device, and the Live view shows it with a lock. A switch shared with a locked device is locked too, since turning it off would turn the locked device off.'
   },
   {
-    key: 'meterPath',
+    key: 'meterPath', section: 'signalk',
+    showWhen: (values, ctx) => deviceFieldVisible('meterPath', values, ctx),
     label: 'Meter path',
     type: 'signalkPath',
     clearable: true,
     placeholder: 'e.g. electrical.batteries.shunt.current',
-    hint: 'A SignalK path that measures the current or power through this device: a shunt, a relay channel with a current reading, a battery. Consumers downstream are measured by the nearest meter upstream. A whole-battery meter works but is less accurate, since every other load adds noise.'
+    hint: 'Measures current or power through it.',
+    help: 'A SignalK path that measures the current or power through this device: a shunt, a relay channel with a current reading, a battery. Consumers downstream are measured by the nearest meter upstream. A whole-battery meter works but is less accurate, since every other load adds noise.'
   },
   {
-    key: 'meterUnit',
+    key: 'meterUnit', section: 'signalk',
+    showWhen: (values, ctx) => deviceFieldVisible('meterUnit', values, ctx),
     label: 'Meter unit',
     type: 'select',
     options: [{ value: 'A', label: 'Amps (A)' }, { value: 'W', label: 'Watts (W)' }],
     clearable: true,
-    hint: 'Watts are better. With amps the plugin multiplies by the circuit voltage and assumes a power factor of 1, and marks the result as an estimate. Blank counts as amps.'
+    hint: 'Watts are better than amps.',
+    help: 'Watts are better. With amps the plugin multiplies by the circuit voltage and assumes a power factor of 1, and marks the result as an estimate. Blank counts as amps.'
   },
   ...[
     ['vocV', 'Open-circuit voltage, Voc (V)', 'From the panel label or datasheet, at 25 C.'],
     ['iscA', 'Short-circuit current, Isc (A)', null],
     ['vmpV', 'Voltage at max power, Vmp (V)', null],
     ['impA', 'Current at max power, Imp (A)', null],
-    ['vocTempCoeff', 'Voc temperature coefficient (%/C)', 'Negative, typically -0.3. Used for the cold voltage of the array. Left empty, -0.30 is assumed.']
-  ].map(([key, label, hint]) => ({
+    ['vocTempCoeff', 'Voc temperature coefficient (%/C)', 'Negative, typically -0.3.', 'Negative, typically -0.3. Used for the cold voltage of the array. Left empty, -0.30 is assumed.']
+  ].map(([key, label, hint, help]) => ({
     key,
     label,
     type: 'number',
     clearable: true,
     group: 'Solar panel',
+    help,
+    section: 'electrical',
     showWhen: (values) => solarFieldVisible(key, values),
     ...(hint ? { hint } : {})
   })),
   ...[
-    ['pvMaxV', 'Maximum PV voltage (V)', 'The highest open-circuit voltage the controller accepts, printed on it (for example 150 on a 150/35). The array check compares the cold string voltage with it.'],
+    ['pvMaxV', 'Maximum PV voltage (V)', 'Printed on the controller.', 'The highest open-circuit voltage the controller accepts, printed on it (for example 150 on a 150/35). The array check compares the cold string voltage with it.'],
     ['pvMaxA', 'Maximum PV input current (A)', 'The PV input current limit from the datasheet.'],
     ['pvMaxW', 'Maximum PV input power (W)', 'Optional. The array check only notes when the panels exceed it.']
-  ].map(([key, label, hint]) => ({
+  ].map(([key, label, hint, help]) => ({
     key,
     label,
     type: 'number',
     clearable: true,
+    section: 'electrical',
     group: 'Solar charge controller',
     showWhen: (values) => solarFieldVisible(key, values),
-    hint
+    hint,
+    help
   })),
   ...[
     ['pvVoltagePath', 'PV voltage path', 'e.g. electrical.solar.mppt.panelVoltage'],
@@ -1084,27 +1158,39 @@ const DEVICE_FIELDS = [
     label,
     type: 'signalkPath',
     placeholder,
-    group: 'Solar charge controller',
+    section: 'signalk',
+    group: 'PV paths',
     showWhen: (values) => solarFieldVisible(key, values)
   })),
   {
-    key: 'schematicBoxColor',
+    key: 'schematicBoxColor', section: 'appearance',
     label: 'Schematic box color',
     type: 'color',
-    group: 'Colors',
-    hint: 'A hex color such as #2a7fff, or pick one. The box gets this outline and a light tint of it as fill on the schematic. Empty uses the theme color.'
+    hint: 'Outline and tint on the schematic.',
+    help: 'A hex color such as #2a7fff, or pick one. The box gets this outline and a light tint of it as fill on the schematic. Empty uses the theme color.'
   },
   {
-    key: 'schematicIconColor',
+    key: 'schematicIconColor', section: 'appearance',
     label: 'Schematic icon color',
     type: 'color',
-    group: 'Colors',
-    hint: 'Kept for when icons are drawn in the schematic boxes; nothing uses it yet. Empty uses the theme color.'
+    hint: 'Not used yet.',
+    help: 'Kept for when icons are drawn in the schematic boxes; nothing uses it yet. Empty uses the theme color.'
   },
-  { key: 'posX', label: 'Position x (m, from the transom toward the bow)', type: 'number', step: '0.01' },
-  { key: 'posY', label: 'Position y (m, athwartships)', type: 'number', step: '0.01' },
-  { key: 'posZ', label: 'Position z (m, height)', type: 'number', step: '0.01' },
-  { key: 'notes', label: 'Notes', type: 'textarea' }
+  { key: 'posX', section: 'position', label: 'Position x (m, from the transom toward the bow)', type: 'number', step: '0.01' },
+  { key: 'posY', section: 'position', label: 'Position y (m, athwartships)', type: 'number', step: '0.01' },
+  { key: 'posZ', section: 'position', label: 'Position z (m, height)', type: 'number', step: '0.01' },
+  { key: 'notes', section: 'basics', label: 'Notes', type: 'textarea' }
+]
+
+// The sections of the device form (plan 0054). Basics and Electrical start open,
+// the others only when they hold a value.
+const DEVICE_SECTIONS = [
+  { id: 'basics', title: 'Basics', open: true },
+  { id: 'electrical', title: 'Electrical', open: true },
+  { id: 'signalk', title: 'SignalK and switching', revealPaths: true },
+  { id: 'nmea', title: 'NMEA 2000' },
+  { id: 'appearance', title: 'Appearance' },
+  { id: 'position', title: 'Position' }
 ]
 
 const CONDUIT_FIELDS = [
@@ -1392,7 +1478,7 @@ function CableForm ({ cable, prefill, devices, cables, circuits, onDevicesChange
         negativeLandingId: defaultNegativeLanding(cables) || '',
         existingConductors: [],
         gauge: '',
-        gaugeUnit: settings.defaultGaugeUnit,
+        gaugeUnit: preferredGaugeUnit(settings.defaultGaugeUnit),
         length: '',
         lengthUnit: settings.defaultLengthUnit,
         cableLabel: '',
@@ -1461,6 +1547,7 @@ function CableForm ({ cable, prefill, devices, cables, circuits, onDevicesChange
     try {
       const link = resolveLink(values, fromDevice, toDevice, cable && cable.link)
       await onSaved(buildCablePayload({ ...values, tags: parseTags(tagsText), link }, { defaults: !cable }), cable ? cable.id : newId())
+      rememberGaugeUnit(values.gaugeUnit)
     } catch (err) {
       setError(err.message)
       setSaving(false)
@@ -2492,6 +2579,7 @@ function DevicesList ({ onSelect }) {
       ${showForm && html`
         <${Form}
           fields=${DEVICE_FIELDS}
+          sections=${DEVICE_SECTIONS}
           context=${{ devices: items }}
           onFieldChange=${newDeviceDefaults}
           onSubmit=${createDevice}
@@ -2689,6 +2777,7 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
   const { items: conduits } = useResourceList('wiringConduits')
   const { items: schematics } = useResourceList('wiringSchematics')
   const { items: plans } = useResourceList('wiringPlans')
+  const { items: backbones } = useResourceList('wiringBackbones')
 
   useEffect(() => {
     let cancelled = false
@@ -2835,8 +2924,9 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
         <div class="card">
           <${Form}
             fields=${DEVICE_FIELDS}
+            sections=${DEVICE_SECTIONS}
             initial=${deviceToFormValues(device)}
-            context=${{ deviceId, acDeviceIds: acConsumerIds(circuits), devices: allDevices }}
+            context=${{ deviceId, acDeviceIds: acConsumerIds(circuits), devices: allDevices, onBus: busesOfDevice(deviceId, backbones).length > 0 }}
             onFieldChange=${batteryDefaults}
             onSubmit=${saveDevice}
             onCancel=${() => setEditing(false)}

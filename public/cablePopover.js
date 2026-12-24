@@ -1,5 +1,6 @@
 import { html, useState } from './vendor/preact-standalone.module.js'
 import { GaugeField } from './gaugeField.js'
+import { rememberGaugeUnit } from './gaugeUnit.js'
 import { CABLE_KINDS, LINK_CHOICES, buildCablePayload } from './cableForm.js'
 import { mismatchText } from './current.js'
 import { popoverKinds, quickProblem, withKind, withLink } from './quickCable.js'
@@ -25,6 +26,7 @@ export function CablePopover ({ start, lengthNote, style, onCreate, onMore, onCa
     setError(null)
     try {
       await onCreate(buildCablePayload(values, { defaults: true }))
+      rememberGaugeUnit(values.gaugeUnit)
     } catch (err) {
       setError(err.message)
       setSaving(false)

@@ -1,4 +1,5 @@
 import { useState, useEffect } from './vendor/preact-standalone.module.js'
+import { preferredGaugeUnit } from './gaugeUnit.js'
 
 export const DEFAULT_SETTINGS = {
   convention: 'freestyle',
@@ -18,7 +19,7 @@ export const DEFAULT_SETTINGS = {
 // values instead, so a stored unit is never overridden by the default.
 export function wireRunInitialValues (settings) {
   return {
-    gaugeUnit: settings.defaultGaugeUnit,
+    gaugeUnit: preferredGaugeUnit(settings.defaultGaugeUnit),
     lengthUnit: settings.defaultLengthUnit
   }
 }

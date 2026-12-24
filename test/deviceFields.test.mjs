@@ -105,3 +105,28 @@ test('presets can be listed and added without repeating a port (plan 0037)', asy
   assert.equal(deviceFieldVisible('terminals', { role: 'consumer', type: 'NMEA 2000 device', terminals: [] }), true)
   assert.equal(deviceFieldVisible('terminals', { role: 'consumer', type: 'Fan', terminals: [] }), false)
 })
+
+test('LEN only for NMEA 2000: port, bus, type or a stored LEN', () => {
+  const v = (values, ctx) => deviceFieldVisible('len', values, ctx)
+  assert.equal(v({ role: 'consumer', type: 'Light', len: '0' }), false)
+  assert.equal(v({ role: 'consumer', type: 'AIS transceiver' }), true)
+  assert.equal(v({ role: 'consumer', type: 'NMEA 2000 device' }), true)
+  assert.equal(v({ role: 'consumer', terminals: [{ name: 'x', port: 'NMEA 2000' }] }), true)
+  assert.equal(v({ role: 'consumer' }, { onBus: true }), true)
+  assert.equal(v({ role: 'consumer' }, { initial: { len: 2 } }), true)
+  assert.equal(v({ role: 'consumer' }, { initial: { len: 0 } }), false)
+  assert.equal(v({ role: 'enclosure' }, { onBus: true }), false)
+})
+
+test('switch and meter paths: by role and type, when set, or when asked for', () => {
+  const v = (key, values, ctx) => deviceFieldVisible(key, values, ctx)
+  assert.equal(v('switchPath', { role: 'consumer' }), false)
+  assert.equal(v('switchPath', { role: 'distribution' }), true)
+  assert.equal(v('switchPath', { role: 'consumer', type: 'Relay module' }), true)
+  assert.equal(v('switchPath', { role: 'consumer', switchPath: 'a.b' }), true)
+  assert.equal(v('switchPath', { role: 'consumer', switchPath: '' }, { initial: { switchPath: 'a.b' } }), true)
+  assert.equal(v('switchPath', { role: 'consumer' }, { revealPaths: true }), true)
+  assert.equal(v('meterPath', { role: 'storage' }), true)
+  assert.equal(v('meterUnit', { role: 'consumer' }), false)
+  assert.equal(v('meterPath', { role: 'consumer', type: 'Shunt' }), true)
+})
