@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A write with the wrong kind of value for `tags`, `route` or `calibration` is refused. Such a value used to break the whole list; one already stored now reads as unset.
+- Attachments whose name has characters outside latin1 (macOS screenshot names, for example) can be opened.
+- A failed upload answers with an error instead of possibly stopping the SignalK server, and attachments are only served with the types an upload accepts.
+
 ### Added
 
 - Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).

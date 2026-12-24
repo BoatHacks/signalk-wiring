@@ -67,8 +67,30 @@ function readBody (req, res, maxBytes, onBody) {
 
   req.on('end', () => {
     if (rejected) return
-    onBody(Buffer.concat(chunks))
+    // This runs outside Express's error handling: a throw here would take the
+    // whole server down.
+    try {
+      onBody(Buffer.concat(chunks))
+    } catch (err) {
+      res.status(500).json({ error: err.message })
+    }
   })
+}
+
+// The same for a file being sent: a read error must not go unhandled.
+function sendFile (res, filePath) {
+  const stream = fs.createReadStream(filePath)
+  if (stream.on) stream.on('error', (err) => res.destroy(err))
+  stream.pipe(res)
+}
+
+// Header values are limited to plain characters, so a name with others is sent
+// encoded (RFC 6266), with a readable stand-in beside it.
+function contentDisposition (filename) {
+  const name = String(filename).toWellFormed()
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, '_')
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+  return `inline; filename="${plain}"; filename*=UTF-8''${encoded}`
 }
 
 function attachmentsDir (dataDir) {
@@ -157,7 +179,9 @@ function registerRoutes (router, getStore, dataDir, getSettings = () => resolveS
 
   router.post('/attachments', requireStore, (req, res) => {
     const { ownerType, ownerId, filename } = req.query
-    if (!['wireRun', 'device', 'conduit', 'backbone'].includes(ownerType) || !ownerId || !filename) {
+    // A parameter given twice arrives as a list.
+    const text = (v) => typeof v === 'string' && v !== ''
+    if (!['wireRun', 'device', 'conduit', 'backbone'].includes(ownerType) || !text(ownerId) || !text(filename)) {
       res.status(400).json({ error: 'ownerType (wireRun|device|conduit|backbone), ownerId, and filename query params are required' })
       return
     }
@@ -176,8 +200,13 @@ function registerRoutes (router, getStore, dataDir, getSettings = () => resolveS
         mime_type: mimeType,
         uploaded_at: new Date().toISOString()
       })
-      fs.mkdirSync(attachmentsDir(dataDir), { recursive: true })
-      fs.writeFileSync(storedFilePath(dataDir, attachment), body)
+      try {
+        fs.mkdirSync(attachmentsDir(dataDir), { recursive: true })
+        fs.writeFileSync(storedFilePath(dataDir, attachment), body)
+      } catch (err) {
+        req.wiringStore.deleteAttachment(attachment.id)
+        throw err
+      }
       res.status(201).json(rowToResource(attachment))
     })
   })
@@ -203,9 +232,12 @@ function registerRoutes (router, getStore, dataDir, getSettings = () => resolveS
       res.status(404).json({ error: `attachment file missing on disk: ${req.params.id}` })
       return
     }
-    res.setHeader('Content-Type', attachment.mime_type)
-    res.setHeader('Content-Disposition', `inline; filename="${attachment.filename}"`)
-    fs.createReadStream(filePath).pipe(res)
+    // The type comes from the database, which may have been opened from a file
+    // someone else made: only the types an upload accepts are served as such.
+    res.setHeader('Content-Type', ALLOWED_ATTACHMENT_MIME_TYPES.has(attachment.mime_type) ? attachment.mime_type : 'application/octet-stream')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Disposition', contentDisposition(attachment.filename))
+    sendFile(res, filePath)
   })
 
   router.delete('/attachments/:id', requireStore, (req, res) => {
@@ -291,7 +323,7 @@ function registerRoutes (router, getStore, dataDir, getSettings = () => resolveS
     res.setHeader('Content-Type', PLAN_MIME_BY_EXT[path.extname(plan.filename).slice(1)] || 'application/octet-stream')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Security-Policy', PLAN_IMAGE_CSP)
-    fs.createReadStream(filePath).pipe(res)
+    sendFile(res, filePath)
   })
 
   router.post('/zones/:id/merge', requireStore, (req, res) => {
@@ -323,7 +355,7 @@ function registerRoutes (router, getStore, dataDir, getSettings = () => resolveS
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Content-Security-Policy', PLAN_IMAGE_CSP)
     res.setHeader('Cache-Control', 'private, max-age=300')
-    fs.createReadStream(filePath).pipe(res)
+    sendFile(res, filePath)
   })
 
   // Banks and warnings of the derivation that belong to no single circuit.
