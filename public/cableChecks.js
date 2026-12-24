@@ -115,6 +115,7 @@ export function circuitInput (circuit, deviceById, liveAmpsByCircuit) {
   let measuredPeakW = 0
   let measured = false
   let powerFactor = 0
+  const seenGroups = new Set()
   for (const id of d.endDeviceIds || []) {
     const device = deviceById.get(id)
     if (!device || device.status !== 'active' || (device.role && device.role !== 'consumer')) continue
@@ -122,7 +123,14 @@ export function circuitInput (circuit, deviceById, liveAmpsByCircuit) {
     powerFactor = Math.max(powerFactor, pf)
     if (device.ratedPowerW != null) va += device.ratedPowerW / pf
     else unrated++
-    if (device.measured && device.measured.peakW != null) { measured = true; measuredPeakW += device.measured.peakW }
+    // A group figure, measured on a switch shared by several consumers, covers
+    // all of them, so it is counted once (as in the Load Summary).
+    const group = device.measured && device.measured.group
+    if (device.measured && device.measured.peakW != null && !(group && seenGroups.has(group.switchDeviceId))) {
+      measured = true
+      measuredPeakW += device.measured.peakW
+      if (group) seenGroups.add(group.switchDeviceId)
+    }
   }
   // A powered bus adds its load (plan 0037); a bus device with no figure
   // makes the sum unknown, like an unrated consumer.
@@ -379,10 +387,13 @@ export function liveAmpsByCircuit (circuits, live, values) {
     if (!d) continue
     let amps = 0
     let any = false
+    // Consumers behind one switch or circuit meter share it: read it once.
+    const seenPaths = new Set()
     for (const id of d.endDeviceIds || []) {
       const consumer = live.consumers[id]
       const meter = consumer && (consumer.meters || []).find((m) => !m.lowConfidence)
-      if (!meter) continue
+      if (!meter || seenPaths.has(strip(meter.path))) continue
+      seenPaths.add(strip(meter.path))
       const v = values.get(strip(meter.path))
       if (typeof v !== 'number' || !Number.isFinite(v)) continue
       if (meter.unit === 'W') {

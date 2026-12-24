@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Cable checks count a shared reading once: a group calibration figure, or a live meter that several consumers share, was added once per consumer and could report a cable as too small.
+
 ### Added
 
 - Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).
