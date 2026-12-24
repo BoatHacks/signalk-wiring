@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-24
+
 ### Added
 
 - Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).
