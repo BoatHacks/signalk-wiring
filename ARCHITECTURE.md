@@ -1084,8 +1084,10 @@ injected, which is how the tests run without a network. Every request has a 5 s
 timeout and the whole check a 30 s deadline (`AbortSignal`).
 
 `restoreDemoData` runs before the `Store` opens the database. It does nothing
-without `demo/wiring.db`. Otherwise it copies the current `wiring.db` to
-`wiring.db.before-demo` once (never overwriting it), removes `-wal` and `-shm`,
+without `demo/wiring.db`. Otherwise it first backs up once (never overwriting):
+`plans/` and `attachments/` to `*.before-demo/`, then the current database to
+`wiring.db.before-demo` with `VACUUM INTO`, which includes what is still in the
+`-wal` file. Then it removes `-wal` and `-shm`,
 replaces `wiring.db` through a temporary copy and a rename, and replaces
 `plans/` and `attachments/` the same way (an empty folder when the demo has
 none).

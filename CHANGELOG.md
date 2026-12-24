@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Turning on demo mode no longer loses data: `plans/` and `attachments/` are now backed up too (`plans.before-demo/`, `attachments.before-demo/`), and the database backup includes changes not yet written from the `-wal` file.
+
 ### Added
 
 - Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).
