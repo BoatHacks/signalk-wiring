@@ -314,3 +314,18 @@ test('wiringSchematics: a schematic resource carries its devices and bent wires'
   assert.equal((await provider.methods.getResource('s1')).status, 'removed')
   store.close()
 })
+
+test('a write with the wrong shape for tags, route or calibration is refused', async () => {
+  const store = new Store(':memory:')
+  const { methods } = createResourceProvider(store, 'device', 'wiringDevices')
+  await assert.rejects(methods.setResource('d1', { name: 'Pump', tags: 'engine room' }), /tags must be a list of text/)
+  await assert.rejects(methods.setResource('d1', { name: 'Pump', tags: [1] }), /tags must be a list of text/)
+  assert.deepEqual(await methods.listResources(), {})
+})
+
+test('a bad stored value reads as unset instead of breaking the list', async () => {
+  const store = new Store(':memory:')
+  store.create('device', { id: 'd1', name: 'Pump', tags: 'engine room' })
+  const { methods } = createResourceProvider(store, 'device', 'wiringDevices')
+  assert.equal((await methods.listResources()).d1.tags, null)
+})

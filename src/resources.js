@@ -13,6 +13,35 @@ function toSnakeKey (key) {
 // records one diff per column; resources expose them as real values.
 const JSON_COLUMNS = new Set(['route', 'calibration', 'tags', 'cable_ids'])
 
+// The shape each of them has to have.
+const isList = (v) => Array.isArray(v)
+const JSON_SHAPES = {
+  route: { ok: isList, what: 'a list of points' },
+  calibration: { ok: (v) => typeof v === 'object' && !isList(v), what: 'an object' },
+  tags: { ok: (v) => isList(v) && v.every((t) => typeof t === 'string'), what: 'a list of text' },
+  cable_ids: { ok: isList, what: 'a list' }
+}
+
+// A stored value that cannot be read (written before writes were checked)
+// counts as unset, so that one bad record does not break the whole list.
+function readJson (column, text) {
+  try {
+    const value = JSON.parse(text)
+    return value !== null && JSON_SHAPES[column].ok(value) ? value : null
+  } catch (e) {
+    return null
+  }
+}
+
+function checkJsonFields (value) {
+  for (const column of ['route', 'calibration', 'tags']) {
+    const given = value[column]
+    if (given !== undefined && given !== null && !JSON_SHAPES[column].ok(given)) {
+      throw new Error(`${column} must be ${JSON_SHAPES[column].what}`)
+    }
+  }
+}
+
 // Flags kept as 0/1 in the database and served as true/false.
 const BOOLEAN_COLUMNS = new Set(['confirm_switching', 'never_remote', 'terminator_a', 'terminator_b'])
 
@@ -23,7 +52,7 @@ function rowToResource (row) {
     // An unset current is absent, not null (plan 0019).
     if (k === 'current' && (v === null || v === undefined)) continue
     out[toCamelKey(k)] = JSON_COLUMNS.has(k) && typeof v === 'string'
-      ? JSON.parse(v)
+      ? readJson(k, v)
       : BOOLEAN_COLUMNS.has(k) && v !== null && v !== undefined ? Boolean(v) : v
   }
   return out
@@ -167,6 +196,7 @@ function createResourceProvider (store, kind, type) {
       // Upsert, matching the SignalK resource API contract: a client sets a
       // resource by id whether or not it already exists.
       setResource: async (id, value) => {
+        checkJsonFields(value)
         const existing = store.get(kind, id)
         let row = resourceToRow(value)
         if (kind === 'circuit') {
