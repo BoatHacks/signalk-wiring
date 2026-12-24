@@ -28,6 +28,33 @@ const DEFAULT_TIMINGS = {
   promptS: 300 // how long to wait for a hand-switched step
 }
 
+// What a caller may set each timing to, [min, max]. The lower bounds on the
+// steps between switch commands keep a relay from being toggled rapidly.
+const TIMING_LIMITS = {
+  baselineS: [1, 600],
+  settleS: [1, 600],
+  measureS: [1, 600],
+  repeats: [1, 20],
+  sampleMs: [100, 60000],
+  watchS: [1, 86400],
+  responseS: [1, 120],
+  silentS: [1, 600],
+  promptS: [1, 3600]
+}
+
+function checkTimings (given) {
+  const out = {}
+  for (const [key, value] of Object.entries(given || {})) {
+    if (!(key in TIMING_LIMITS)) continue
+    const [min, max] = TIMING_LIMITS[key]
+    if (typeof value !== 'number' || !(value >= min && value <= max) || (key === 'repeats' && !Number.isInteger(value))) {
+      throw new Error(`${key} must be a ${key === 'repeats' ? 'whole number' : 'number'} from ${min} to ${max}`)
+    }
+    out[key] = value
+  }
+  return out
+}
+
 class RunStopped extends Error {
   constructor (kind, message) { super(message); this.kind = kind } // 'cancelled' | 'failed'
 }
@@ -68,8 +95,12 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
     if (!['A', 'W'].includes(meter.unit)) throw new Error('the meter unit must be A or W')
     if (meter.unit === 'A' && !(params.voltage > 0)) throw new Error('a voltage is needed to turn amps into watts')
     if (!['delta', 'watch'].includes(params.method)) throw new Error('method must be delta or watch')
-    const timings = { ...DEFAULT_TIMINGS, ...(params.timings || {}) }
+    const timings = { ...DEFAULT_TIMINGS, ...checkTimings(params.timings) }
     const auto = params.method === 'delta' && Boolean(params.switchDeviceId)
+    // Without a state to go back to, the device could be left off (or on).
+    if (auto && readSwitch(params.switchDeviceId) === null) {
+      throw new Error('the switch reports no state, so it could not be put back afterwards: switch it by hand instead')
+    }
 
     const record = store.createRun({
       device_id: params.deviceId,
@@ -192,12 +223,13 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
     async function setSwitch (on) {
       checkStop()
       setPhase(on ? 'switching-on' : 'switching-off', on ? 'Switching on' : 'Switching off')
+      // Set before sending: a command that times out may still arrive.
+      switched = true
       try {
         await switchTo(params.switchDeviceId, on)
       } catch (err) {
         throw new RunStopped('failed', `The switch command failed: ${err.message}`)
       }
-      switched = true
       // Wait for the switch to say it got there; with no feedback, carry on.
       const end = clock.now() + timings.responseS * 1000
       let known = false
@@ -213,6 +245,19 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
       if (known) throw new RunStopped('failed', 'The switch did not respond: its state did not change.')
     }
 
+    // Leaves the device as it was found. Returns a warning when that failed.
+    async function restore () {
+      if (!auto || !switched) return null
+      switched = false
+      setPhase('restoring', 'Putting the switch back')
+      try {
+        await switchTo(params.switchDeviceId, originalSwitch)
+        return null
+      } catch (err) {
+        return `The switch could not be put back ${originalSwitch ? 'on' : 'off'} (${err.message}). Check the device.`
+      }
+    }
+
     try {
       st.progress = { done: 0, total: params.method === 'delta' ? timings.repeats * (auto ? 4 : 5) + 1 : 4 }
       state.autoContinue = params.autoContinue !== false
@@ -221,6 +266,7 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
         const cycles = []
         if (auto) {
           originalSwitch = readSwitch(params.switchDeviceId)
+          if (originalSwitch === null) throw new RunStopped('failed', 'The switch reports no state.')
           if (originalSwitch === true) { await setSwitch(false); await wait(timings.settleS) }
         } else {
           await prompt('turn-off', `Make sure ${params.deviceName || 'the device'} is off, then press Continue.`)
@@ -277,12 +323,19 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
         finishWatch(record, params, meter, samples, baseline, timings)
       }
       step(100)
+      const warning = await restore()
+      if (warning) {
+        st.warning = warning
+        store.updateRun(record.id, { error: warning })
+      }
       st.state = 'done'
       setPhase('done', 'Finished')
     } catch (err) {
       const stopped = err instanceof RunStopped ? err : new RunStopped('failed', `Unexpected error: ${err.message}`)
+      const warning = await restore()
+      if (warning) st.warning = warning
       st.state = stopped.kind === 'cancelled' ? 'cancelled' : 'failed'
-      st.error = stopped.kind === 'cancelled' ? null : stopped.message
+      st.error = stopped.kind === 'cancelled' ? warning : [stopped.message, warning].filter(Boolean).join(' ')
       st.prompt = null
       setPhase(st.state, stopped.kind === 'cancelled' ? 'Cancelled' : stopped.message)
       store.updateRun(record.id, {
@@ -290,10 +343,8 @@ function createRunner ({ store, read, readSwitch = () => null, switchTo, clock =
         samples: downsample(allSamples, 300)
       })
     } finally {
-      // Leave the device as it was found, whatever happened.
-      if (auto && switched) {
-        try { await switchTo(params.switchDeviceId, originalSwitch === true) } catch (e) { /* best effort */ }
-      }
+      // Only still needed when the handling above itself failed.
+      await restore()
     }
   }
 
@@ -378,4 +429,4 @@ function watchPatch ({ samples, baseline = [], unit, voltage, threshold = null, 
   }
 }
 
-module.exports = { createRunner, watchPatch, DEFAULT_TIMINGS }
+module.exports = { createRunner, watchPatch, DEFAULT_TIMINGS, TIMING_LIMITS }

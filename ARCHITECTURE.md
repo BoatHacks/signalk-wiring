@@ -743,7 +743,9 @@ selected. All four are pure and unit tested; `floorplanView.js` only draws.
   the browser, sends the PUT, so it can refuse a never-remote device, demand a
   confirmation, and log every action (refusals too) on the switch device. A
   calibration run switches a device with the same checks, and puts it back
-  as it found it however the run ends. Which devices ask for confirmation is
+  as it found it however the run ends (also after a command that timed out),
+  reporting it when that fails. It does not switch by itself when the switch
+  reports no state, and its timings are range-checked. Which devices ask for confirmation is
   a free-text type match plus the flags the user sets, so the device form
   says what the flags do and a critical device with an unusual type can be
   missed; nothing starts as never remote.

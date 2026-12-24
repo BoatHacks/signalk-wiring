@@ -9,6 +9,8 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 - Cable checks count a shared reading once: a group calibration figure, or a live meter that several consumers share, was added once per consumer and could report a cable as too small.
 - Turning on demo mode no longer loses data: `plans/` and `attachments/` are now backed up too (`plans.before-demo/`, `attachments.before-demo/`), and the database backup includes changes not yet written from the `-wal` file.
+- Calibration puts the switch back even when a switch command timed out, and says so when it cannot. It no longer switches by itself when the switch reports no state (switch by hand instead), because it could leave the device off.
+- Calibration timings are limited to sensible ranges, so a request cannot toggle a relay rapidly.
 
 ### Added
 

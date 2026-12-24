@@ -329,6 +329,8 @@ export function CalibrateDialog ({ device, nameOf, onClose, onChanged }) {
         </div>
       `}
 
+      ${finished && status.warning && status.state !== 'failed' && html`<div class="error-banner">${status.warning}</div>`}
+
       ${finished && status.state !== 'done' && html`
         <div data-testid="calibrate-failed">
           <p>${status.state === 'cancelled' ? 'The run was cancelled.' : html`<strong>The run failed.</strong> ${status.error || ''}`}</p>
