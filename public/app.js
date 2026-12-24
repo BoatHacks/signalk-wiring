@@ -61,7 +61,8 @@ import { ChangesTab } from './changesView.js'
 import { describeEntry } from './changes.js'
 import { TabBar } from './tabBar.js'
 import { checkAll } from './cableChecks.js'
-import { CheckBadges, CheckPopover, limitsFrom } from './cableCheckView.js'
+import { CheckBadges, CheckPopover, CheckReasoning, limitsFrom } from './cableCheckView.js'
+import { cablesOfDevice, circuitsOfDevice, shownOn } from './deviceHub.js'
 import { StatusBadge as MarkBadge } from './statusBadge.js'
 import { canBeIcon, iconChoice, attachmentKind } from './deviceIcons.js'
 import { DeviceIcon, DeviceLabel, DeviceIconSvg, iconSpace } from './deviceIcon.js'
@@ -1861,7 +1862,7 @@ function CablesList () {
                   <td><${DeviceLink} id=${cable.fromDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                   <td><${DeviceLink} id=${cable.toDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                   <td>${(cable.conductors || []).length === 0 ? 'Positive' : cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] + (c.color ? ` (${c.color})` : '')).join(', ')}${cable.link ? html` <span class="badge link-badge" data-testid="link-badge">${cable.link}</span>` : ''}</td>
-                  <td>${cable.cableLabel || '-'}${cable.protocol && html` <span class=${`badge proto-badge p-${cable.protocol}`} data-testid="protocol-badge">${protocolLabel(cable.protocol)}</span>`}</td>
+                  <td><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${cable.protocol && html` <span class=${`badge proto-badge p-${cable.protocol}`} data-testid="protocol-badge">${protocolLabel(cable.protocol)}</span>`}</td>
                   <td>${(cable.conduitIds || []).map((id) => conduitNameById.get(id) || '?').join(' > ') || '-'}</td>
                   <td>${formatGauge(cable.gauge, cable.gaugeUnit)}</td>
                   <td>${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>
@@ -1898,6 +1899,143 @@ function CablesList () {
         <${CheckPopover} result=${checks.get(checkOpen.id)} anchor=${checkOpen.anchor}
           title=${cableTitle(cables.find((c) => c.id === checkOpen.id) || {}, deviceNameById)}
           onClose=${() => setCheckOpen(null)} />
+      `}
+    </div>
+  `
+}
+
+// Labelled facts of a record, in a grid; a row without a value is left out.
+function Facts ({ rows }) {
+  return html`
+    <dl class="facts">
+      ${rows.filter(([, value]) => value).map(([label, value, testId]) => html`
+        <div class="fact" key=${label} data-testid=${testId}><dt>${label}</dt><dd>${value}</dd></div>
+      `)}
+    </dl>
+  `
+}
+
+// History behind a button at the foot of a page.
+function HistorySection ({ kind, id }) {
+  const [show, setShow] = useState(false)
+  return html`
+    <h3>History</h3>
+    <div class="row-actions"><button onClick=${() => setShow((v) => !v)}>${show ? 'Hide history' : 'Show history'}</button></div>
+    ${show && html`<${ChangeLog} kind=${kind} id=${id} />`}
+  `
+}
+
+// The page of one cable (plan 0052).
+function CableDetail ({ cableId, onBack, onNotFound = () => {} }) {
+  const undo = useUndo()
+  const settings = useSettings()
+  const [cable, setCable] = useState(null)
+  const [error, setError] = useState(null)
+  const [reloadKey, setReloadKey] = useState(0)
+  const [devKey, setDevKey] = useState(0)
+  const [form, setForm] = useState(null) // null | 'edit' | 'duplicate'
+  const { items: cables } = useResourceList('wiringWireRuns', reloadKey)
+  const { items: devices } = useResourceList('wiringDevices', devKey)
+  const { items: circuits } = useResourceList('wiringCircuits', reloadKey)
+  const { items: conduits } = useResourceList('wiringConduits')
+  const deviceNameById = new Map(devices.map((d) => [d.id, d.name]))
+  const deviceById = new Map(devices.map((d) => [d.id, d]))
+
+  useEffect(() => {
+    let cancelled = false
+    fetchResource('wiringWireRuns', cableId)
+      .then((data) => { if (!cancelled) setCable(data) })
+      .catch((err) => { if (cancelled) return; if (err.status) onNotFound(); else setError(err.message) })
+    return () => { cancelled = true }
+  }, [cableId, reloadKey])
+
+  const save = async (payload, id) => {
+    await putResource('wiringWireRuns', id, payload)
+    setForm(null)
+    if (id === cableId) setReloadKey((k) => k + 1)
+    else window.location.hash = hashForState({ tab: 'cables', id })
+  }
+  const remove = async () => {
+    const title = cableTitle(cable, deviceNameById)
+    if (!confirmRemove(title)) return
+    await deleteResource('wiringWireRuns', cableId)
+    onBack() // leaving the page first: it would otherwise finish the message below
+    undo.offer({ message: `Cable "${title}" removed.`, onUndo: () => restoreResource('wiringWireRuns', cableId) })
+  }
+  const purge = async () => {
+    const title = cableTitle(cable, deviceNameById)
+    if (!window.confirm(`Delete "${title}" permanently? Its history and attachments are erased too, and this cannot be undone.`)) return
+    try {
+      const res = await fetch(`${ROUTES_BASE}/cables/${cableId}/purge`, { method: 'DELETE' })
+      if (!res.ok) throw new Error(apiErrorMessage(res.status))
+      onBack()
+      toast(`Deleted "${title}" permanently.`)
+    } catch (err) {
+      setError(`Could not delete the cable: ${err.message}`)
+    }
+  }
+
+  const end = (deviceId, terminalKey) => {
+    const names = [...new Set((cable.conductors || []).map((c) => c[terminalKey]).filter(Boolean))]
+    return html`<${DeviceLink} id=${deviceId} names=${deviceNameById} devices=${deviceById} />${names.length ? ` (${names.join(', ')})` : ''}`
+  }
+  const here = cable ? circuitsOfCable(cable.id, circuits) : []
+  const result = cable ? checkAll({ cables, circuits, devices, conduits, limits: limitsFrom(settings) }).get(cable.id) : null
+  const conduitById = new Map(conduits.map((c) => [c.id, c]))
+  const loaded = cable && devices.length > 0
+
+  return html`
+    <div data-testid="cable-page">
+      <${BackLink} onClick=${onBack}>Back to cables<//>
+      <${ErrorBanner} message=${error} />
+      ${loaded && !form && html`
+        <div class="card">
+          <h2>${cableTitle(cable, deviceNameById)} <${StatusBadge} status=${cable.status} /></h2>
+          <${Facts} rows=${[
+            ['From', end(cable.fromDeviceId, 'fromTerminal')],
+            ['To', end(cable.toDeviceId, 'toTerminal')],
+            ['Conductors', (cable.conductors || []).length === 0 ? 'Positive' : cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] + (c.color ? ` (${c.color})` : '')).join(', ')],
+            ['Protocol', cable.protocol && protocolLabel(cable.protocol)],
+            ['Link', cable.link],
+            ['Gauge', cable.gauge ? formatGauge(cable.gauge, cable.gaugeUnit) : 'not recorded'],
+            ['Length', cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : 'not recorded'],
+            ['Conduits', (cable.conduitIds || []).length > 0 && html`${cable.conduitIds.map((id, i) => html`${i > 0 ? ' > ' : ''}${conduitById.has(id) ? html`<${RouteLink} tab="conduits" id=${id}>${conduitById.get(id).name}<//>` : '?'}`)}`],
+            ['Circuit', here.length ? html`${here.map(({ circuit, via }, i) => html`<div key=${circuit.id}><${RouteLink} tab="circuits" id=${circuit.id}>${circuit.name}<//>: ${circuitFacts(circuit)}${via === 'return' ? ' (negative return)' : ''}</div>`)}` : 'not part of a circuit'],
+            ['Zone', cable.zone],
+            ['Tags', (cable.tags || []).join(', ')],
+            ['Notes', cable.notes]
+          ]} />
+          <div class="row-actions">
+            <button onClick=${() => setForm('edit')}>Edit</button>
+            <button onClick=${() => setForm('duplicate')}>Duplicate</button>
+            ${cable.status !== 'removed' && html`<button onClick=${remove}>Remove</button>`}
+            ${cable.status === 'removed' && html`<button onClick=${purge}>Delete permanently</button>`}
+          </div>
+        </div>
+      `}
+      ${loaded && form && html`
+        <${CableForm}
+          key=${form}
+          cable=${form === 'edit' ? cable : null}
+          prefill=${form === 'duplicate' ? duplicateCablePrefill(cableToValues(cable)) : null}
+          devices=${devices}
+          cables=${cables}
+          circuits=${circuits}
+          onDevicesChanged=${() => setDevKey((k) => k + 1)}
+          onSaved=${save}
+          onCancel=${() => setForm(null)}
+        />
+      `}
+      ${loaded && html`
+        <h3>Check</h3>
+        <div class="card cable-check" data-testid="cable-check">
+          ${result && result.verdict !== 'exempt'
+            ? html`<${CheckReasoning} result=${result} />`
+            : html`<div class="meta">No electrical check applies to this cable.</div>`}
+        </div>
+        <h3>Attachments</h3>
+        <${AttachmentList} ownerType="wireRun" ownerId=${cableId} />
+        <${HistorySection} kind="wireRun" id=${cableId} />
       `}
     </div>
   `
@@ -2207,7 +2345,7 @@ function CircuitDetail ({ circuitId, onBack, onNotFound = () => {} }) {
                 <td><${DeviceLink} id=${c.fromDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                 <td><${DeviceLink} id=${c.toDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                 <td>${c.isReturn ? 'Negative return' : 'Feed'}</td>
-                <td><${RouteLink} tab="cables">${c.cableLabel || 'Cable'}<//></td>
+                <td><${RouteLink} tab="cables" id=${c.id}>${cableName(c, deviceNameById)}<//></td>
                 <td>${formatGauge(c.gauge, c.gaugeUnit)}</td>
                 <td>${c.length ? `${c.length} ${c.lengthUnit || ''}` : '-'}</td>
               </tr>
@@ -2477,11 +2615,17 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
   const [error, setError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
   const [editing, setEditing] = useState(() => editOnOpen.delete(deviceId))
-  const [showHistory, setShowHistory] = useState(false)
+  const [checkOpen, setCheckOpen] = useState(null) // { id, anchor }
+  const settings = useSettings()
   const [calibrating, setCalibrating] = useState(false)
   const { items: circuits } = useResourceList('wiringCircuits')
   const { items: allDevices } = useResourceList('wiringDevices', reloadKey)
   const deviceNames = new Map(allDevices.map((d) => [d.id, d.name]))
+  const deviceById = new Map(allDevices.map((d) => [d.id, d]))
+  const { items: cables } = useResourceList('wiringWireRuns', reloadKey)
+  const { items: conduits } = useResourceList('wiringConduits')
+  const { items: schematics } = useResourceList('wiringSchematics')
+  const { items: plans } = useResourceList('wiringPlans')
 
   useEffect(() => {
     let cancelled = false
@@ -2565,6 +2709,17 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
     })
   }
 
+  const removed = device && device.status === 'removed'
+  const ends = device ? cablesOfDevice(deviceId, cables, { includeRemoved: removed }) : []
+  ends.sort((x, y) => String(deviceNames.get(x.otherId)).localeCompare(String(deviceNames.get(y.otherId))))
+  const myCircuits = circuitsOfDevice(deviceId, circuits, cables)
+  const shown = shownOn(deviceId, allDevices, schematics, floorplanShown() ? plans : [])
+  const checks = checkAll({ cables, circuits, devices: allDevices, conduits, limits: limitsFrom(settings) })
+  const through = (via) => via ? ` (through ${deviceNames.get(via) || 'its enclosure'})` : ''
+  const isBattery = device && (device.role || 'consumer') === 'storage'
+  const hasPaths = device && [device.voltagePath, device.currentPath, device.socPath, device.timeRemainingPath].some(Boolean)
+  const measured = device ? describeMeasured(device.measured, device.ratedPowerW) : []
+
   return html`
     <div>
       <${BackLink} onClick=${onBack}>Back to devices<//>
@@ -2575,50 +2730,29 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
             <${DeviceLabel} device=${device} size=${28} imageSize=${44} tone="text" />${' '}
             <${StatusBadge} status=${device.status} />
           </h2>
-          <div class="meta">${roleLabel(device.role)} | ${device.type || 'no type recorded'}${device.zone ? ` | ${device.zone}` : ''}${(device.tags || []).length ? ` | ${device.tags.join(', ')}` : ''}</div>
-          ${insideText(allDevices, deviceId) && html`
-            <div class="meta" data-testid="device-inside">In ${pathChain(allDevices, deviceId).map((d, i) => html`${i > 0 ? ', ' : ''}<${DeviceLink} id=${d.id} names=${deviceNames} key=${d.id} />`)}</div>
-          `}
-          ${device.role === 'enclosure' && html`<${EnclosureContents} device=${device} devices=${allDevices} />`}
-          ${device.ratedPowerW && html`<div class="meta">${device.ratedPowerW} W rated</div>`}
-          ${device.tripRatingA && html`<div class="meta">Trip rating: ${device.tripRatingA} A</div>`}
-          ${ratedLine(device) && html`<div class="meta" data-testid="rated-line">${ratedLine(device)}</div>`}
-          ${device.nominalVoltage && html`<div class="meta">Nominal voltage: ${device.nominalVoltage} V</div>`}
-          ${device.powerFactor && html`<div class="meta">Power factor: ${device.powerFactor}</div>`}
-          ${(device.terminals || []).length > 0 && html`
-            <div class="meta">Terminals:
-              <ul>${device.terminals.map((t, i) => html`<li key=${i}>${describeTerminal(t)}</li>`)}</ul>
-            </div>
-          `}
-          ${device.current && html`<div class="meta">Current: ${device.current === 'ac' ? 'AC' : 'DC'}</div>`}
-          <${BatteryDetails} device=${device} deviceNames=${deviceNames} />
-          ${device.signalkPath && html`
-            <div class="meta">SignalK path: <code>${device.signalkPath}</code></div>
-          `}
-          ${(device.switchPath || device.confirmSwitching || device.neverRemote) && html`
-            <div class="device-block" data-testid="switching-block">
-              <h3>Switching</h3>
-              ${device.switchPath && html`<div class="meta">Switch path: <code>${device.switchPath}</code></div>`}
-              ${(device.confirmSwitching || device.neverRemote) && html`
-                <div class="meta">
-                  ${device.neverRemote ? '\u{1F512} Never switched remotely' : 'Asks for confirmation before switching'}
-                </div>
-              `}
-            </div>
-          `}
-          ${device.meterPath && html`
-            <div class="meta">Meter: <code>${device.meterPath}</code> (${device.meterUnit === 'W' ? 'watts' : 'amps'})</div>
-          `}
-          ${describeMeasured(device.measured, device.ratedPowerW).map((line, i) => html`
-            <div class=${i === 0 ? 'meta measured' : 'meta'} key=${i}>${line}</div>
-          `)}
-          ${device.measured && device.measured.group && html`
-            <div class="meta">${describeGroup(device.measured, (id) => (deviceNames.get(id) || id))}</div>
-          `}
-          <${OnTheBus} device=${device} />
-          ${device.schematicBoxColor && html`<${ColorSwatch} label="Schematic box color" color=${device.schematicBoxColor} />`}
-          ${device.schematicIconColor && html`<${ColorSwatch} label="Schematic icon color" color=${device.schematicIconColor} />`}
-          ${device.notes && html`<p>${device.notes}</p>`}
+          <${Facts} rows=${[
+            ['Role', roleLabel(device.role)],
+            ['Type', device.type || 'not recorded'],
+            ['Zone', device.zone],
+            ['Tags', (device.tags || []).join(', ')],
+            ['Inside', insideText(allDevices, deviceId) && html`${pathChain(allDevices, deviceId).map((d, i) => html`${i > 0 ? ', ' : ''}<${DeviceLink} id=${d.id} names=${deviceNames} key=${d.id} />`)}`, 'device-inside'],
+            ['Rated power', device.ratedPowerW && `${device.ratedPowerW} W`],
+            ['Trip rating', device.tripRatingA && `${device.tripRatingA} A`],
+            ['Ratings', ratedLine(device), 'rated-line'],
+            ['Nominal voltage', device.nominalVoltage && `${device.nominalVoltage} V`],
+            ['Current', device.current && (device.current === 'ac' ? 'AC' : 'DC')],
+            ['Power factor', device.powerFactor],
+            ['SignalK path', device.signalkPath && html`<code>${device.signalkPath}</code>`],
+            ['Meter', device.meterPath && html`<code>${device.meterPath}</code> (${device.meterUnit === 'W' ? 'watts' : 'amps'})`],
+            ['Measured', (measured.length > 0 || (device.measured && device.measured.group)) && html`
+              ${measured.map((line, i) => html`<div class=${i === 0 ? 'measured' : ''} key=${i}>${line}</div>`)}
+              ${device.measured && device.measured.group && html`<div>${describeGroup(device.measured, (id) => (deviceNames.get(id) || id))}</div>`}
+            `],
+            ['Terminals', (device.terminals || []).length > 0 && html`<ul>${device.terminals.map((t, i) => html`<li key=${i}>${describeTerminal(t)}</li>`)}</ul>`],
+            ['Schematic box color', device.schematicBoxColor && html`<span data-testid="color-line"><span class="color-swatch" style=${'background:' + device.schematicBoxColor}></span> <code>${device.schematicBoxColor}</code></span>`],
+            ['Schematic icon color', device.schematicIconColor && html`<span data-testid="color-line"><span class="color-swatch" style=${'background:' + device.schematicIconColor}></span> <code>${device.schematicIconColor}</code></span>`],
+            ['Notes', device.notes]
+          ]} />
           <div class="row-actions">
             <button onClick=${() => setEditing(true)}>Edit</button>
             <button onClick=${duplicateDevice} data-testid="device-duplicate">Duplicate</button>
@@ -2627,9 +2761,6 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
             `}
             ${device.status !== 'removed' && html`<button onClick=${removeDevice}>Remove</button>`}
             ${device.status === 'removed' && html`<button onClick=${purgeDevice} data-testid="device-purge">Delete permanently</button>`}
-            <button onClick=${() => setShowHistory((v) => !v)}>
-              ${showHistory ? 'Hide history' : 'History'}
-            </button>
           </div>
         </div>
       `}
@@ -2649,11 +2780,82 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
           />
         </div>
       `}
-      ${showHistory && html`<${ChangeLog} kind="device" id=${deviceId} />`}
       ${device && html`
+        ${device.role === 'enclosure' && html`
+          <h3>Holds</h3>
+          <${EnclosureContents} device=${device} devices=${allDevices} />
+        `}
+
+        <h3>Cables</h3>
+        ${ends.length === 0 && html`<div class="empty-state">No cable ends on this device.</div>`}
+        ${ends.length > 0 && html`
+          <div class="table-scroll">
+          <table class="stack-table" data-testid="device-cables">
+            <thead><tr><th>Connects</th><th>Cable</th><th>Gauge</th><th>Length</th><th>Check</th></tr></thead>
+            <tbody>
+              ${ends.map(({ cable, direction, otherId }) => html`
+                <tr key=${cable.id}>
+                  <td data-label="Connects">${direction} <${DeviceLink} id=${otherId} names=${deviceNames} devices=${deviceById} /></td>
+                  <td data-label="Cable"><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${cable.status === 'removed' ? html` <${StatusBadge} status="removed" />` : ''}</td>
+                  <td data-label="Gauge">${formatGauge(cable.gauge, cable.gaugeUnit)}</td>
+                  <td data-label="Length">${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>
+                  <td data-label="Check" class="check-cell"><${CheckBadges} result=${checks.get(cable.id)} onOpen=${(anchor) => setCheckOpen({ id: cable.id, anchor })} /></td>
+                </tr>
+              `)}
+            </tbody>
+          </table>
+          </div>
+        `}
+
+        <h3>Circuits</h3>
+        ${myCircuits.length === 0 && html`<div class="empty-state">Not on any circuit.</div>`}
+        ${myCircuits.length > 0 && html`
+          <ul class="hub-list" data-testid="device-circuits">
+            ${myCircuits.map((c) => html`
+              <li key=${c.id}>
+                <${RouteLink} tab="circuits" id=${c.id}>${c.name}<//>
+                <span class="meta">${circuitFacts(c)}</span>
+                <span class="meta">${c.derived.protectorId === deviceId ? 'Protected by this device' : c.derived.protectorId ? html`Protected by <${DeviceLink} id=${c.derived.protectorId} names=${deviceNames} />` : 'No fuse or breaker'}</span>
+              </li>
+            `)}
+          </ul>
+        `}
+
+        <h3>Shown on</h3>
+        ${shown.schematics.length + shown.plans.length === 0 && html`<div class="empty-state">${floorplanShown() ? 'Not on any schematic page or floorplan.' : 'Not on any schematic page.'}</div>`}
+        ${shown.schematics.length + shown.plans.length > 0 && html`
+          <ul class="hub-list" data-testid="device-shown-on">
+            ${shown.schematics.map((s) => html`<li key=${s.id}><span class="meta">Schematic</span> <${RouteLink} tab="schematics" id=${s.id}>${s.name}<//><span class="meta">${through(s.via)}</span></li>`)}
+            ${shown.plans.map((p) => html`<li key=${p.id}><span class="meta">Floorplan</span> <${RouteLink} tab="floorplan" id=${p.id}>${p.name}<//><span class="meta">${through(p.via)}</span></li>`)}
+          </ul>
+        `}
+
+        ${(isBattery || hasPaths) && html`
+          <h3>${isBattery ? 'Battery' : 'Monitoring'}</h3>
+          <${BatteryDetails} device=${device} deviceNames=${deviceNames} />
+        `}
+        <${OnTheBus} device=${device} />
+        ${(device.switchPath || device.confirmSwitching || device.neverRemote) && html`
+          <div class="device-block" data-testid="switching-block">
+            <h3>Switching</h3>
+            ${device.switchPath && html`<div class="meta">Switch path: <code>${device.switchPath}</code></div>`}
+            ${(device.confirmSwitching || device.neverRemote) && html`
+              <div class="meta">
+                ${device.neverRemote ? '\u{1F512} Never switched remotely' : 'Asks for confirmation before switching'}
+              </div>
+            `}
+          </div>
+        `}
+
         <h3>Attachments</h3>
         <${AttachmentList} ownerType="device" ownerId=${deviceId}
           iconAttachmentId=${device.iconAttachmentId} onIconChange=${setIcon} />
+        <${HistorySection} kind="device" id=${deviceId} />
+      `}
+      ${checkOpen && checks.get(checkOpen.id) && html`
+        <${CheckPopover} result=${checks.get(checkOpen.id)} anchor=${checkOpen.anchor}
+          title=${cableTitle(cables.find((c) => c.id === checkOpen.id) || {}, deviceNames)}
+          onClose=${() => setCheckOpen(null)} />
       `}
     </div>
   `
@@ -2876,7 +3078,8 @@ function ConduitDetail ({ conduitId, onBack, onNotFound = () => {} }) {
           return html`
             <div class="list-item ${run.status === 'removed' ? 'removed' : ''}" key=${run.id}>
               <div>
-                <div>${cableName(run, deviceNameById)}</div>
+                <div><${RouteLink} tab="cables" id=${run.id}>${cableName(run, deviceNameById)}<//></div>
+                ${run.cableLabel && html`<div class="meta">${deviceNameById.get(run.fromDeviceId) || '?'} to ${deviceNameById.get(run.toDeviceId) || '?'}</div>`}
                 <div class="meta">
                   ${others.length > 1
                     ? `Passes through ${others.map((c) => c.name).join(', then ')}`
@@ -3259,7 +3462,7 @@ function AppBody () {
     navigate({ tab: nextTab, id: null }, { replace: true })
     setNotFound(message)
   }
-  const named = { circuits: 'circuit', devices: 'device', conduits: 'conduit', buses: 'bus' }
+  const named = { circuits: 'circuit', cables: 'cable', devices: 'device', conduits: 'conduit', buses: 'bus' }
   const detailMissing = (nextTab) => () => missing(nextTab)(`That ${named[nextTab]} was not found.`)
   const nav = [
     ['dashboard', 'Dashboard'], ['circuits', 'Circuits'], ['cables', 'Cables'], ['devices', 'Devices'], ['batteries', 'Batteries'], ['solar', 'Solar'], ['conduits', 'Conduits'], ['buses', 'Buses'],
@@ -3286,7 +3489,10 @@ function AppBody () {
       ${tab === 'circuits' && id && html`
         <${CircuitDetail} key=${id} circuitId=${id} onBack=${back('circuits')} onNotFound=${detailMissing('circuits')} />
       `}
-      ${tab === 'cables' && html`<${CablesList} />`}
+      ${tab === 'cables' && !id && html`<${CablesList} />`}
+      ${tab === 'cables' && id && html`
+        <${CableDetail} key=${id} cableId=${id} onBack=${back('cables')} onNotFound=${detailMissing('cables')} />
+      `}
       ${tab === 'devices' && !id && html`<${DevicesList} onSelect=${open('devices')} />`}
       ${tab === 'devices' && id && html`
         <${DeviceDetail} key=${id} deviceId=${id} onBack=${back('devices')} onNotFound=${detailMissing('devices')} />

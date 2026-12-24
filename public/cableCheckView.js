@@ -43,6 +43,26 @@ export function CheckBadges ({ result, onOpen }) {
   `
 }
 
+// The whole reasoning of a result: its sections, the assumptions and the
+// advisory note. Used by the popover and by the cable page (plan 0052).
+export function CheckReasoning ({ result }) {
+  const e = explain(result)
+  if (!e) return null
+  return html`
+    <div class="meta">Advisory. ${e.circuits.length ? `Circuit: ${e.circuits.join(', ')}.` : 'Not part of a circuit.'}</div>
+    ${e.sections.map((s) => html`
+      <div class="check-section" key=${s.heading}>
+        <div class="check-heading">${s.heading}: <${StatusWord} kind=${s.verdict} className=${`check-verdict check-${s.verdict}`} text=${VERDICT_WORDS[s.verdict] || s.verdict} /></div>
+        <ul>${s.lines.map((l, i) => html`<li key=${i}>${l}</li>`)}</ul>
+      </div>
+    `)}
+    <div class="check-heading">Assumptions</div>
+    <ul>${e.assumptions.map((l, i) => html`<li key=${i}>${l}</li>`)}</ul>
+    <div class="check-note" data-testid="check-note">${e.note}</div>
+    <div class="meta"><a href=${TABLE_URL} target="_blank" rel="noopener">The table, its sources and assumptions</a></div>
+  `
+}
+
 // The reasoning of a result in a popover placed on screen near `anchor`.
 // Closes on Escape, on a press outside it and on its Close button.
 export function CheckPopover ({ result, title, anchor, onClose }) {
@@ -62,17 +82,7 @@ export function CheckPopover ({ result, title, anchor, onClose }) {
       style=${`left:${place.left}px;top:${place.top}px;max-width:${place.maxWidth}px;max-height:${place.maxHeight}px`}>
       <div class="check-pop-head"><strong>${title}</strong>
         <button type="button" class="link-btn" data-testid="check-close" onClick=${onClose}>Close</button></div>
-      <div class="meta">Advisory. ${e.circuits.length ? `Circuit: ${e.circuits.join(', ')}.` : 'Not part of a circuit.'}</div>
-      ${e.sections.map((s) => html`
-        <div class="check-section" key=${s.heading}>
-          <div class="check-heading">${s.heading}: <${StatusWord} kind=${s.verdict} className=${`check-verdict check-${s.verdict}`} text=${VERDICT_WORDS[s.verdict] || s.verdict} /></div>
-          <ul>${s.lines.map((l, i) => html`<li key=${i}>${l}</li>`)}</ul>
-        </div>
-      `)}
-      <div class="check-heading">Assumptions</div>
-      <ul>${e.assumptions.map((l, i) => html`<li key=${i}>${l}</li>`)}</ul>
-      <div class="check-note" data-testid="check-note">${e.note}</div>
-      <div class="meta"><a href=${TABLE_URL} target="_blank" rel="noopener">The table, its sources and assumptions</a></div>
+      <${CheckReasoning} result=${result} />
     </div>
   `
 }

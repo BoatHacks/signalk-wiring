@@ -5,8 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- Cables have a page of their own (`#/cables/<id>`): ends and terminals, conductors, gauge, length, conduits, circuit, the full check result, attachments and history, with Edit, Duplicate and Remove (issue #29, plan 0052).
+- The device page shows what a device is wired to: its cables with their check badge, its circuits and what protects them, and the schematic pages and floorplans that show it.
+
 ### Changed
 
+- The device page shows its facts as labelled fields, and History sits at the foot of the page.
+- Cable names are links to the cable page: the Cables table, circuit and conduit pages, the Dashboard findings (which used to open the circuit), the Changes tab and the Zones page.
 - The Floorplan shows one plan at a time, picked from one row of top and side views. A "Split" switch shows a top view and a side view side by side; it is on by default from 1200 px of window width and the browser remembers the choice. When a Place device click leaves an axis unset in single view, a notice offers the other view or split.
 
 ## [0.9.8] - 2026-12-22

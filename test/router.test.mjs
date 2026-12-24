@@ -18,7 +18,7 @@ test('hashForState: tabs and ids', () => {
 })
 
 test('hashForState: tabs without detail routes ignore an id', () => {
-  assert.equal(hashForState({ tab: 'cables', id: 'x' }), '#/cables')
+  assert.equal(hashForState({ tab: 'load', id: 'y' }), '#/load')
   assert.equal(hashForState({ tab: 'load', id: 'x' }), '#/load')
 })
 
@@ -40,7 +40,8 @@ test('parseHash: ids, decoding and malformed input', () => {
   assert.deepEqual(parseHash('#/circuits/c%201%2Fx'), { tab: 'circuits', id: 'c 1/x' })
   assert.deepEqual(parseHash('#/devices/%E0%A4%A'), { tab: 'devices', id: null })
   assert.deepEqual(parseHash('#/devices/'), { tab: 'devices', id: null })
-  assert.deepEqual(parseHash('#/cables/x'), { tab: 'cables', id: null })
+  assert.deepEqual(parseHash('#/cables/x'), { tab: 'cables', id: 'x' })
+  assert.deepEqual(parseHash('#/load/x'), { tab: 'load', id: null })
   assert.deepEqual(parseHash('#/zones'), { tab: 'zones', id: null })
   assert.deepEqual(parseHash('#/batteries'), { tab: 'batteries', id: null })
   assert.deepEqual(parseHash('#/batteries/x'), { tab: 'batteries', id: null })
@@ -52,7 +53,7 @@ test('round trip', () => {
     for (const id of [null, 'abc', 'a b/c?d#e']) {
       const parsed = parseHash(hashForState({ tab, id }))
       assert.equal(parsed.tab, tab)
-      const hasId = id && ['circuits', 'devices', 'conduits', 'buses', 'schematics', 'floorplan'].includes(tab)
+      const hasId = id && ['circuits', 'cables', 'devices', 'conduits', 'buses', 'schematics', 'floorplan'].includes(tab)
       assert.equal(parsed.id, hasId ? id : null)
     }
   }

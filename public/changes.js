@@ -353,7 +353,7 @@ export function buildQuery ({ range = DEFAULT_RANGE, custom = {}, kinds = [], te
 }
 
 // Where a group's header links to: { tab, id }, or null for a record that is
-// gone for good. Cables and zones have no page of their own, only their tab.
+// gone for good. Zones have no page of their own, only their tab.
 export function recordRoute (group) {
   if (!group || group.status === 'purged') return null
   switch (group.kind) {
@@ -362,7 +362,7 @@ export function recordRoute (group) {
     case 'conduit': return { tab: 'conduits', id: group.id }
     case 'schematic': return { tab: 'schematics', id: group.id }
     case 'plan': return { tab: 'floorplan', id: group.id }
-    case 'wireRun': return { tab: 'cables', id: null }
+    case 'wireRun': return { tab: 'cables', id: group.id }
     case 'zone': return { tab: 'zones', id: null }
     default: return null
   }

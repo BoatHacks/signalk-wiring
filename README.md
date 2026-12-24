@@ -105,6 +105,10 @@ to someone else doesn't depend on the current owner being present.
   optional power factor on AC) and checked against the rating of the fuse or
   breaker that protects it, flagging circuits over their rating and saying what
   is missing on incomplete ones.
+- **A page for every device and cable**: the device page brings together its
+  facts, cables, circuits and the schematic pages and floorplans that show it,
+  and each cable has a page with its ends, size, route, circuit, check result,
+  attachments and history.
 - **Cable checks (advisory)**: every cable that is not signal only is checked
   for size against the fuse or breaker that protects it and against its load,
   and for voltage drop (3 percent on a circuit with a critical device, 10

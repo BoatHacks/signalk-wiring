@@ -200,10 +200,10 @@ test('checks: worst cables first, fail before cannot, linked to a record', () =>
   assert.equal(c.worstCables[0].id, 'w7')
   assert.equal(c.worstCables[0].verdict, 'fail')
   assert.equal(c.worstCables[0].text, 'too small')
-  assert.equal(c.worstCables[0].href, '#/circuits/c4')
+  assert.equal(c.worstCables[0].href, '#/cables/' + c.worstCables[0].id)
   assert.deepEqual(c.worstCables.slice(1).map((x) => x.verdict), ['cannot', 'cannot', 'cannot'])
   // w6 is in no circuit: its link is the Cables tab
-  assert.equal(c.worstCables.find((x) => x.id === 'w6').href, '#/cables')
+  assert.equal(c.worstCables.find((x) => x.id === 'w6').href, '#/cables/w6')
 })
 
 test('checks: at most five cables are listed', () => {

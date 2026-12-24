@@ -202,10 +202,9 @@ export function dashboardStats (data) {
 const cableLabel = (cable, deviceById) =>
   cable.cableLabel || `${nameOf(deviceById.get(cable.fromDeviceId), '?')} to ${nameOf(deviceById.get(cable.toDeviceId), '?')}`
 
-// The place a cable's record is shown: its circuit, else the Cables tab.
-function cableHref (cable, circuits) {
-  const c = circuitsForCable(cable, circuits)[0]
-  return c ? hashForState({ tab: 'circuits', id: c.id }) : hashForState({ tab: 'cables' })
+// The place a cable's record is shown: its own page.
+function cableHref (cable) {
+  return hashForState({ tab: 'cables', id: cable.id })
 }
 
 function verdictText (result) {
@@ -257,7 +256,7 @@ export function dashboardChecks (data) {
     .map((c) => ({ c, r: results.get(c.id), label: cableLabel(c, deviceById) }))
     .sort((a, b) => VERDICT_RANK[a.r.verdict] - VERDICT_RANK[b.r.verdict] || a.label.localeCompare(b.label))
     .slice(0, WORST_CABLES)
-    .map(({ c, r, label }) => ({ id: c.id, label, verdict: r.verdict, text: verdictText(r), reason: cableReason(r), href: cableHref(c, circuits) }))
+    .map(({ c, r, label }) => ({ id: c.id, label, verdict: r.verdict, text: verdictText(r), reason: cableReason(r), href: cableHref(c) }))
 
   const busList = (data.buses && data.buses.buses) || []
   const busCounts = { ok: 0, warning: 0, fail: 0, cannot: 0 }
@@ -277,7 +276,7 @@ export function dashboardChecks (data) {
   for (const c of circuits) for (const id of [...(c.derived.cableIds || []), ...(c.derived.returnCableIds || [])]) inCircuit.add(id)
   const noCircuit = cables
     .filter((c) => !isNonPower(c) && !inCircuit.has(c.id))
-    .map((c) => ({ id: c.id, label: cableLabel(c, deviceById), href: hashForState({ tab: 'cables' }) }))
+    .map((c) => ({ id: c.id, label: cableLabel(c, deviceById), href: cableHref(c) }))
     .sort((a, b) => a.label.localeCompare(b.label))
 
   // AC loads with no earth path to a ground device (plan 0044). A quiet note:

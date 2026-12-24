@@ -1,5 +1,5 @@
 // Hash routing: the address bar tracks the active tab and whatever is open
-// there, as `#/` (the Dashboard), `#/<tab>`, `#/circuits/<id>`, `#/devices/<id>`,
+// there, as `#/` (the Dashboard), `#/<tab>`, `#/cables/<id>`, `#/circuits/<id>`, `#/devices/<id>`,
 // `#/conduits/<id>`, `#/buses/<id>`, `#/schematics/<id>` and `#/floorplan/<plan id>`. Same
 // model as the stowage-mgmt plugin's hash router. Pure string and state
 // functions, so they are tested without a DOM; only App touches
@@ -9,7 +9,7 @@ export const TABS = ['dashboard', 'circuits', 'cables', 'devices', 'batteries', 
 export const DEFAULT_TAB = 'dashboard'
 
 // Tabs whose route may carry an id.
-const ID_TABS = new Set(['circuits', 'devices', 'conduits', 'buses', 'schematics', 'floorplan'])
+const ID_TABS = new Set(['circuits', 'cables', 'devices', 'conduits', 'buses', 'schematics', 'floorplan'])
 
 // state: { tab, id }. An unknown tab is treated as the default tab.
 export function hashForState (state) {

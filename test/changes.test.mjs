@@ -129,7 +129,7 @@ test('buildQuery carries range, kinds in a fixed order, text, cursor, record and
 test('recordRoute links to the record, its tab, or nothing once permanently deleted', () => {
   assert.deepEqual(recordRoute({ kind: 'device', id: 'd', status: 'active' }), { tab: 'devices', id: 'd' })
   assert.deepEqual(recordRoute({ kind: 'plan', id: 'p', status: 'removed' }), { tab: 'floorplan', id: 'p' })
-  assert.deepEqual(recordRoute({ kind: 'wireRun', id: 'w', status: 'active' }), { tab: 'cables', id: null })
+  assert.deepEqual(recordRoute({ kind: 'wireRun', id: 'w', status: 'active' }), { tab: 'cables', id: 'w' })
   assert.deepEqual(recordRoute({ kind: 'zone', id: 'z', status: 'active' }), { tab: 'zones', id: null })
   assert.equal(recordRoute({ kind: 'device', id: 'd', status: 'purged' }), null)
 })
