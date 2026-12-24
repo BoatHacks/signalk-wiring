@@ -20,6 +20,7 @@ function write (dir, rel, text) {
 // The current database has to be a real one: the backup reads it through SQLite.
 function writeDb (dir, rel, value) {
   const p = path.join(dir, rel)
+  fs.mkdirSync(path.dirname(p), { recursive: true })
   fs.rmSync(p, { force: true })
   const db = new Database(p)
   db.exec('CREATE TABLE IF NOT EXISTS t (v TEXT)')
