@@ -427,3 +427,15 @@ test('explain names each number and its source, and carries the advisory note', 
   assert.match(missing.sections[1].lines[0], /Not checked: needs length/)
   assert.equal(explain(checkCable(cable({ conductors: [{ conductor: 'signal' }] }))), null)
 })
+
+test('a group figure and a shared live meter are counted once per circuit', () => {
+  const group = { switchDeviceId: 'sw', consumerIds: ['a', 'b', 'c'] }
+  const devices = new Map(['a', 'b', 'c'].map((id) => [id, { id, status: 'active', role: 'consumer', measured: { avgW: 100, peakW: 120, group } }]))
+  const circuit = { id: 'x', derived: { endDeviceIds: ['a', 'b', 'c'], deviceIds: [], voltage: 12, ratingA: 15 } }
+  assert.equal(circuitInput(circuit, devices).measuredA, 10)
+
+  const meter = { path: 'vessels.self.electrical.x.current', unit: 'A', lowConfidence: false }
+  const live = { consumers: Object.fromEntries(['a', 'b', 'c'].map((id) => [id, { meters: [meter] }])) }
+  const amps = liveAmpsByCircuit([circuit], live, new Map([['electrical.x.current', 4]]))
+  assert.equal(amps.get('x'), 4)
+})
