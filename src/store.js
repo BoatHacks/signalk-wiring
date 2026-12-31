@@ -25,7 +25,7 @@ const TABLES = {
   wireRun: {
     table: 'wire_runs',
     columns: [
-      'id', 'from_device_id', 'to_device_id', 'gauge', 'gauge_unit',
+      'id', 'from_device_id', 'to_device_id', 'gauge', 'gauge_unit', 'quantity',
       'length', 'length_unit', 'zone', 'cable_label', 'switch_ref', 'link', 'protocol',
       'route', 'zone_id', 'tags', 'status', 'notes'
     ]
@@ -584,6 +584,14 @@ const MIGRATIONS = [
       const has = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)
       if (!has('devices', 'bank_name')) db.exec('ALTER TABLE devices ADD COLUMN bank_name TEXT')
     }
+  },
+  {
+    version: 24,
+    description: 'plan 0060: wire_runs + quantity (parallel runs of the same gauge and length; null for one)',
+    apply (db) {
+      const has = db.prepare('PRAGMA table_info(wire_runs)').all().some((c) => c.name === 'quantity')
+      if (!has) db.exec('ALTER TABLE wire_runs ADD COLUMN quantity INTEGER')
+    }
   }
 ]
 
@@ -816,7 +824,7 @@ class Store {
     if (kind === 'device') row = this._checkLen(this._checkSolar(this._checkRatings(this._checkBattery(id, this._checkSwitching(this._checkColors(this._checkIcon(id, this._checkParent(id, this._checkRole(row), null))), true)))))
     else if (kind === 'circuit') row = this._checkSwitching(row, false)
     if (kind === 'backbone') row = this._checkBackbone(kind, row, true)
-    if (kind === 'wireRun') { this._checkWireRunEnds(row); row = this._checkProtocol(this._checkLink(row, null)); row = this._checkGauge(row, null) }
+    if (kind === 'wireRun') { this._checkWireRunEnds(row); row = this._checkProtocol(this._checkLink(row, null)); row = this._checkQuantity(this._checkGauge(row, null)) }
     if (kind === 'schematic') { row.name = this._checkSchematicName(row.name); row = this._checkEnclosureId(row, null) }
     const lists = kind === 'schematic' ? this._checkSchematicLists(row) : null
     const children = this._childrenOf(kind)
@@ -1198,6 +1206,17 @@ class Store {
     return out
   }
 
+  // How many parallel runs a cable has: a whole number from 1 to 99, or
+  // nothing, which counts as 1.
+  _checkQuantity (fields) {
+    if (!('quantity' in fields)) return fields
+    const v = fields.quantity
+    if (v === null || v === undefined || v === '') return { ...fields, quantity: null }
+    const n = typeof v === 'string' ? Number(v) : v
+    if (!Number.isInteger(n) || n < 1 || n > 99) throw new Error('quantity must be a whole number from 1 to 99')
+    return { ...fields, quantity: n }
+  }
+
   _checkWireRunEnds (fields) {
     for (const key of ['from_device_id', 'to_device_id']) {
       const id = fields[key]
@@ -1407,7 +1426,7 @@ class Store {
     }
     if (kind === 'wireRun') {
       this._checkWireRunEnds(patch)
-      patch = this._checkGauge(this._checkProtocol(this._checkLink(patch, existing)), existing)
+      patch = this._checkQuantity(this._checkGauge(this._checkProtocol(this._checkLink(patch, existing)), existing))
     }
 
     const { table, columns } = TABLES[kind]

@@ -7,6 +7,9 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- A cable has a Quantity for parallel runs of the same gauge and length, so
+  2 × 95 mm² is one cable (issue #53). The cable checks use all runs together.
+  CSV import reads "2x95 mm²".
 - A battery can carry a Bank name: batteries with the same name are one bank.
 - A warning when the cable lengths from parallel batteries to the bus bar
   differ by more than 5 % (issue #51).

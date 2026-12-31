@@ -222,6 +222,10 @@ them.
     checks compare the cold Voc with its `pvMaxV` (note from 90 %, warning above),
     the Isc with `pvMaxA` (same levels) and the power with `pvMaxW` (a note
     only). The circuit fed by an array takes the array's Vmp as its voltage.
+  - `quantity` (optional whole number from 1 to 99, empty means 1): parallel
+    runs of the same gauge and length, for each conductor. The cable checks
+    add up the runs for ampacity and voltage drop and count every run for
+    derating (issue #53).
   - `gauge` + `gaugeUnit` (AWG | mm²; one gauge per cable), `length` +
     `lengthUnit` (m | ft), `zoneId`
     (optional, a Zone; the response also carries the zone's name as

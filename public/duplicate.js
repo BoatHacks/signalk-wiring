@@ -50,6 +50,7 @@ export function duplicateCablePrefill (values) {
     existingConductors: (values.existingConductors || []).map((c) => ({ ...c })),
     gauge: values.gauge,
     gaugeUnit: values.gaugeUnit,
+    quantity: values.quantity,
     cableLabel: values.cableLabel,
     zoneId: values.zoneId,
     tags: [...(values.tags || [])]

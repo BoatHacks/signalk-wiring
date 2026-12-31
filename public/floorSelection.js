@@ -39,6 +39,7 @@ export function cableFacts (run, { devicesById, conduits, measured, result }) {
     linked('From', end(run.fromDeviceId)),
     linked('To', end(run.toDeviceId)),
     fact('Gauge', withUnit(run.gauge, run.gaugeUnit)),
+    ...(run.quantity > 1 ? [fact('Quantity', String(run.quantity))] : []),
     fact('Recorded length', withUnit(run.length, run.lengthUnit)),
     fact('Measured route', meters(measured)),
     fact('Check', checks.length ? checks.join(', ') : 'not checked'),

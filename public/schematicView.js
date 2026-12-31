@@ -1380,7 +1380,7 @@ function SchematicEditor ({ schematic, data, reload, onBack, onOpen, onError, re
       ${selectedWire && html`
         <div class="schematic-inspector" data-testid="wire-inspector">
           <strong>${cableTitle(selectedWire.stored, new Map(devices.map((d) => [d.id, d.name])))}</strong>
-          <span class="meta">${selectedWire.cable.conductors.length ? selectedWire.cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] || c.conductor).join(' + ') : 'Positive'}${selectedWire.cable.gauge != null ? ', ' + formatGauge(selectedWire.cable.gauge, selectedWire.cable.gaugeUnit) : ''}${selectedWire.cable.length != null ? ', ' + selectedWire.cable.length + ' ' + (selectedWire.cable.lengthUnit || '') : ''}</span>
+          <span class="meta">${selectedWire.cable.conductors.length ? selectedWire.cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] || c.conductor).join(' + ') : 'Positive'}${selectedWire.cable.gauge != null || selectedWire.cable.quantity > 1 ? ', ' + formatGauge(selectedWire.cable.gauge, selectedWire.cable.gaugeUnit, selectedWire.cable.quantity) : ''}${selectedWire.cable.length != null ? ', ' + selectedWire.cable.length + ' ' + (selectedWire.cable.lengthUnit || '') : ''}</span>
           ${checks.get(selectedWire.id) && html`<${InspectorCheck} result=${checks.get(selectedWire.id)} />`}
           <span class="meta" data-testid="wire-circuits">${wireCircuits.length ? wireCircuits.map(circuitLine).join('; ') : 'Not part of a circuit yet.'}</span>
           <button type="button" class="link-btn" onClick=${() => setMoreForm({ cable: selectedWire.stored })}>Edit cable</button>
@@ -1541,7 +1541,7 @@ function InspectorCheck ({ result }) {
 
 function cableLine (cable, deviceName) {
   const parts = [cable.cableLabel || `${deviceName(cable.fromDeviceId) || '?'} to ${deviceName(cable.toDeviceId) || '?'}`]
-  if (cable.gauge != null) parts.push(formatGauge(cable.gauge, cable.gaugeUnit))
+  if (cable.gauge != null || cable.quantity > 1) parts.push(formatGauge(cable.gauge, cable.gaugeUnit, cable.quantity))
   if (cable.length != null) parts.push(`${cable.length} ${cable.lengthUnit || ''}`.trim())
   return parts.join(', ')
 }

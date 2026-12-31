@@ -208,6 +208,7 @@ function walk (start, direction, { devices, cables }) {
       depth: d,
       gauge: c.gauge == null ? null : c.gauge,
       gaugeUnit: c.gaugeUnit || null,
+      quantity: c.quantity || 1,
       length: c.length == null ? null : c.length,
       lengthUnit: c.lengthUnit || null
     }

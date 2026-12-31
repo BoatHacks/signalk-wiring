@@ -371,6 +371,7 @@ CREATE TABLE wire_runs (   -- a cable
   to_device_id TEXT REFERENCES devices(id),    -- load side -- 0014
   gauge REAL,
   gauge_unit TEXT,          -- 'AWG' | 'mm2'
+  quantity INTEGER,         -- parallel runs, null for one -- 0060
   length REAL,
   length_unit TEXT,        -- 'm' | 'ft' -- 0008
   zone TEXT,              -- the zone's name, kept in step with zone_id
