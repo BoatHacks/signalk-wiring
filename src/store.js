@@ -35,7 +35,7 @@ const TABLES = {
     columns: [
       'id', 'name', 'type', 'role', 'icon_attachment_id', 'zone', 'rated_power_w', 'signalk_path',
       'trip_rating_a', 'rated_ac_a', 'rated_ac_v', 'rated_dc_a', 'rated_dc_v', 'nominal_voltage', 'power_factor', 'current', 'switch_path', 'confirm_switching', 'never_remote',
-      'meter_path', 'meter_unit', 'chemistry', 'purpose', 'capacity_ah', 'usable_fraction', 'make_model', 'installed_on',
+      'meter_path', 'meter_unit', 'chemistry', 'purpose', 'bank_name', 'capacity_ah', 'usable_fraction', 'make_model', 'installed_on',
       'monitor_device_id', 'voltage_path', 'current_path', 'soc_path', 'time_remaining_path',
       'voc_v', 'isc_a', 'vmp_v', 'imp_a', 'voc_temp_coeff', 'pv_max_v', 'pv_max_a', 'pv_max_w', 'pv_voltage_path', 'pv_power_path',
       'schematic_box_color', 'schematic_icon_color', 'len',
@@ -575,6 +575,14 @@ const MIGRATIONS = [
         db.prepare("UPDATE wire_runs SET link = 'series' WHERE id = ?").run(run.id)
         db.prepare("UPDATE wire_run_conductors SET conductor = 'positive' WHERE wire_run_id = ?").run(run.id)
       }
+    }
+  },
+  {
+    version: 23,
+    description: 'plan 0059: devices + bank name (puts batteries in one bank by hand)',
+    apply (db) {
+      const has = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)
+      if (!has('devices', 'bank_name')) db.exec('ALTER TABLE devices ADD COLUMN bank_name TEXT')
     }
   }
 ]
@@ -1226,6 +1234,8 @@ class Store {
       nominalVoltage: d.nominal_voltage,
       terminals: d.terminals,
       chemistry: d.chemistry,
+      purpose: d.purpose,
+      bankName: d.bank_name,
       capacityAh: d.capacity_ah,
       usableFraction: d.usable_fraction,
       monitorDeviceId: d.monitor_device_id
@@ -1236,6 +1246,8 @@ class Store {
       toDeviceId: w.to_device_id,
       status: w.status,
       link: w.link,
+      length: w.length,
+      lengthUnit: w.length_unit,
       conductors: w.conductors
     }))
     const arrays = deriveArrays({ devices, cables, coldTemperatureC })
@@ -1279,6 +1291,7 @@ class Store {
   deriveSwitching () {
     const devices = this.list('device').map((d) => ({
       id: d.id,
+      name: d.name,
       name: d.name,
       role: d.role,
       status: d.status,
@@ -1629,7 +1642,7 @@ class Store {
     }
     number('capacity_ah', (n) => n > 0, 'capacity_ah must be a positive number')
     number('usable_fraction', (n) => n >= 0 && n <= 1, 'usable_fraction must be a number from 0 to 1')
-    for (const key of ['make_model', 'voltage_path', 'current_path', 'soc_path', 'time_remaining_path']) {
+    for (const key of ['bank_name', 'make_model', 'voltage_path', 'current_path', 'soc_path', 'time_remaining_path']) {
       if (key in out) out = { ...out, [key]: textOrNull(out[key]) }
     }
     if ('installed_on' in out) {

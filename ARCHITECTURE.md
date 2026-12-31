@@ -598,7 +598,10 @@ and `purpose` once from the type name where they are null (never overriding a
 set value or rewriting the type). The store validates every value and refuses
 a link on a cable that is not between two storage devices. `src/banks.js`
 derives the banks (`deriveBanks`, called by the store's `deriveAll` and served
-by `/derived`); `src/batteries.js` and `public/batteries.js` hold the chemistry
+by `/derived`). It adds the parallel joins the wiring or a shared `bank_name`
+(migration 23, plan 0059) implies, following each conductor through
+distribution devices, and compares the strings' cable lengths to where they
+meet; `src/batteries.js` and `public/batteries.js` hold the chemistry
 defaults and type-name helpers (a parity test keeps them equal). The live
 route also lists, per battery, the paths to subscribe to (its own, else its
 monitor's, `resolveBatteryPaths` in `src/switchability.js`), and

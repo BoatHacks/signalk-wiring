@@ -20,7 +20,7 @@ const DEVICE_COPY_KEYS = [
   'role', 'type', 'zoneId', 'tags', 'current', 'ratedPowerW', 'tripRatingA',
   'ratedAcA', 'ratedAcV', 'ratedDcA', 'ratedDcV', 'nominalVoltage', 'powerFactor',
   'terminals', 'signalkPath', 'switchPath', 'confirmSwitching', 'neverRemote', 'meterPath', 'meterUnit',
-  'chemistry', 'purpose', 'capacityAh', 'usableFraction', 'makeModel', 'installedOn', 'monitorDeviceId',
+  'chemistry', 'purpose', 'bankName', 'capacityAh', 'usableFraction', 'makeModel', 'installedOn', 'monitorDeviceId',
   'voltagePath', 'currentPath', 'socPath', 'timeRemainingPath',
   'schematicBoxColor', 'schematicIconColor', 'len', 'notes'
 ]

@@ -58,6 +58,7 @@ const FIELDS = {
     meter_unit: { label: 'meter unit' },
     chemistry: { label: 'chemistry' },
     purpose: { label: 'purpose' },
+    bank_name: { label: 'bank' },
     capacity_ah: { label: 'capacity', unit: 'Ah' },
     usable_fraction: { label: 'usable share', percent: true },
     make_model: { label: 'make and model' },

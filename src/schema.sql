@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS devices (
   meter_unit TEXT,
   chemistry TEXT,
   purpose TEXT,
+  bank_name TEXT,
   capacity_ah REAL,
   usable_fraction REAL,
   make_model TEXT,

@@ -86,6 +86,7 @@ const schemas = {
     meterUnit: nullable(str('Unit of the meter path.', { enum: ['A', 'W'] })),
     chemistry: nullable(str('Battery chemistry (storage devices).', { enum: ['flooded', 'agm', 'gel', 'lifepo4', 'lithium', 'other'] })),
     purpose: nullable(str('What a battery is for (storage devices).', { enum: ['house', 'starter', 'thruster', 'windlass', 'motor', 'other'] })),
+    bankName: nullable(str('Battery bank set by hand: storage devices with the same name are one bank.')),
     capacityAh: nullable(num('Battery capacity in ampere-hours.', { unit: 'Ah' })),
     usableFraction: nullable(num('Share of the capacity that may be used, 0 to 1.')),
     makeModel: nullable(str('Make and model, free text.')),
@@ -342,6 +343,7 @@ const schemas = {
   }, 'A problem the derivation found in the wiring.', { required: ['code', 'message'] }),
 
   Bank: obj({
+    name: nullable(str('Bank name, when its batteries carry one.')),
     batteryIds: idList('Batteries in the bank.'),
     cableIds: idList('Cables joining them.'),
     strings: list(idList('Batteries in series.'), 'Series strings; strings are in parallel.'),
@@ -357,7 +359,7 @@ const schemas = {
     monitorDeviceIds: idList('Battery monitors.'),
     protectedBy: idList('Fuses or breakers on the bank.'),
     warnings: list(obj({}, 'A warning.', { additionalProperties: true }), 'Problems with the bank.')
-  }, 'A battery bank worked out from the batteries and the cables between them.'),
+  }, 'A battery bank worked out from the batteries, the wiring and the bank names.'),
 
   SolarArray: obj({
     panelIds: idList('Solar panels in the array.'),
