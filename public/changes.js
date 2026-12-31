@@ -81,6 +81,7 @@ const FIELDS = {
     to_device_id: { label: 'to', device: true },
     gauge: { label: 'gauge', gauge: true },
     gauge_unit: { label: 'gauge unit' },
+    quantity: { label: 'quantity' },
     length: { label: 'length', lengthUnit: true },
     length_unit: { label: 'length unit' },
     cable_label: { label: 'label' },

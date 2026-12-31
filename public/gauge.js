@@ -29,12 +29,20 @@ export function gaugeLabel (value, unit) {
 
 // Shown wherever a gauge is shown: "1/0 AWG", "2.5 mm²", or "-" when none.
 // Zero is a gauge (1/0 AWG), only null and undefined mean none.
-export function formatGauge (value, unit) {
+// With more than one parallel run it reads "2 × 95 mm²".
+export function formatGauge (value, unit, quantity) {
+  const count = runCount(quantity)
   const label = gaugeLabel(value, unit)
-  if (label === '') return '-'
+  if (label === '') return count > 1 ? `${count} runs` : '-'
   const u = normalizeUnit(unit)
   const suffix = u === 'AWG' ? ' AWG' : u === 'mm2' ? ' mm²' : unit ? ` ${unit}` : ''
-  return label + suffix
+  return (count > 1 ? `${count} × ` : '') + label + suffix
+}
+
+// The number of parallel runs of a cable; 1 when none is recorded.
+export function runCount (quantity) {
+  const n = Number(quantity)
+  return Number.isInteger(n) && n > 1 ? n : 1
 }
 
 // True when the value is one of the standard sizes of the unit.

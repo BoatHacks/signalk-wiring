@@ -150,6 +150,7 @@ const schemas = {
     toDeviceId: str('Device at the load end.'),
     gauge: nullable(num('Conductor size. The unit is gaugeUnit.')),
     gaugeUnit: nullable(str('AWG number or cross section in square millimetres.', { enum: ['AWG', 'mm2'] })),
+    quantity: nullable(int('Parallel runs of this gauge and length, for each conductor. Empty means 1.')),
     length: nullable(num('Length of the cable. The unit is lengthUnit.')),
     lengthUnit: nullable(str('Meters or feet.', { enum: ['m', 'ft'] })),
     zone: nullable(str('Name of the zone the cable is in.')),
@@ -393,7 +394,7 @@ const schemas = {
     edges: list(obj({
       id: str('Cable id.'), from: str('Device id.'), to: str('Device id.'),
       kind: str('feed for the supply side, return for the negative side.', { enum: ['feed', 'return'] }),
-      color: nullable(str('Conductor colour.')), gauge: nullable(num('Gauge.')), gaugeUnit: nullable(str('Gauge unit.')), status: str('Status.')
+      color: nullable(str('Conductor colour.')), gauge: nullable(num('Gauge.')), gaugeUnit: nullable(str('Gauge unit.')), quantity: int('Parallel runs.'), status: str('Status.')
     }), 'Cables of the circuit.')
   }, 'The devices and cables of one circuit as a graph.'),
 
@@ -427,7 +428,7 @@ const schemas = {
   TraceCable: obj({
     id: str('Cable id.'), name: str('Label, or "from to to".'), fromDeviceId: str('Supply end.'), toDeviceId: str('Load end.'),
     depth: int('Number of cables from the traced device.'),
-    gauge: nullable(num('Gauge.')), gaugeUnit: nullable(str('Gauge unit.')), length: nullable(num('Length.')), lengthUnit: nullable(str('Length unit.'))
+    gauge: nullable(num('Gauge.')), gaugeUnit: nullable(str('Gauge unit.')), quantity: int('Parallel runs.'), length: nullable(num('Length.')), lengthUnit: nullable(str('Length unit.'))
   }, 'A cable found by a trace.'),
 
   TraceSide: obj({

@@ -1,6 +1,6 @@
 import { html, useState } from './vendor/preact-standalone.module.js'
 import { newId } from './ids.js'
-import { parseGauge } from './gauge.js'
+import { parseGauge, runCount } from './gauge.js'
 
 const RESOURCE_BASE = '/signalk/v2/api/resources'
 
@@ -108,15 +108,16 @@ export function parseGermanNumber (value) {
 }
 
 // For a column that combines gauge and unit in one cell, e.g. "2,5 mm²"
-// or "14 AWG", the shape of the real source CSV's Querschnitt column.
+// "14 AWG" or "2x95 mm²" (two parallel runs), the shape of the real source CSV's Querschnitt column.
 export function parseCombinedGauge (value) {
   if (!value) return null
-  const match = String(value).match(/^\s*(\d\s*\/\s*0|[\d.,]+)\s*(mm²|mm2|awg)/i)
+  const match = String(value).match(/^\s*(?:(\d{1,2})\s*[x×]\s*)?(\d\s*\/\s*0|[\d.,]+)\s*(mm²|mm2|awg)/i)
   if (!match) return null
-  const unit = match[2].toLowerCase() === 'awg' ? 'AWG' : 'mm2'
-  const gauge = parseGauge(match[1], unit)
+  const unit = match[3].toLowerCase() === 'awg' ? 'AWG' : 'mm2'
+  const gauge = parseGauge(match[2], unit)
   if (gauge == null) return null
-  return { gauge, unit }
+  const quantity = runCount(match[1])
+  return quantity > 1 ? { gauge, unit, quantity } : { gauge, unit }
 }
 
 // A conduit cell names the conduits a cable passes through, in order,
@@ -149,6 +150,7 @@ export const MAPPING_TARGETS = [
   { value: 'wireGauge', label: 'Cable: gauge (number, or 1/0 to 4/0)' },
   { value: 'wireGaugeUnit', label: 'Cable: gauge unit' },
   { value: 'wireGaugeCombined', label: 'Cable: gauge (combined, e.g. "2,5 mm²")' },
+  { value: 'wireQuantity', label: 'Cable: quantity (parallel runs)' },
   { value: 'wireColor', label: 'Cable: color' },
   { value: 'wireLength', label: 'Cable: length' },
   { value: 'wireLengthUnit', label: 'Cable: length unit' },
@@ -300,11 +302,13 @@ export function groupImportRows (rows, headers, mapping, existingConduits = [], 
 
     let gauge = null
     let gaugeUnit = null
+    let quantity = runCount(cell(row, byTarget.wireQuantity))
     if (byTarget.wireGaugeCombined) {
       const parsed = parseCombinedGauge(cell(row, byTarget.wireGaugeCombined))
       if (parsed) {
         gauge = parsed.gauge
         gaugeUnit = parsed.unit
+        if (parsed.quantity) quantity = parsed.quantity
       }
     } else {
       gaugeUnit = cell(row, byTarget.wireGaugeUnit) || null
@@ -324,6 +328,7 @@ export function groupImportRows (rows, headers, mapping, existingConduits = [], 
       conductor: parseConductor(cell(row, byTarget.wireConductor)),
       gauge,
       gaugeUnit,
+      quantity: quantity > 1 ? quantity : null,
       color: cell(row, byTarget.wireColor) || null,
       length: parseGermanNumber(cell(row, byTarget.wireLength)),
       lengthUnit: cell(row, byTarget.wireLengthUnit) || null,
@@ -424,6 +429,7 @@ export async function importToStore (grouped) {
         conductors: [{ conductor: wr.conductor || 'positive', color: wr.color || undefined }],
         gauge: wr.gauge ?? undefined,
         gaugeUnit: wr.gaugeUnit || undefined,
+        quantity: wr.quantity ?? undefined,
         length: wr.length ?? undefined,
         lengthUnit: wr.lengthUnit || undefined,
         zone: wr.zone || undefined,

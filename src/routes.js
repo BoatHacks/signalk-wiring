@@ -138,6 +138,7 @@ function buildCircuitDiagram (store, circuitId) {
       color: conductor ? conductor.color : null,
       gauge: wr.gauge,
       gaugeUnit: wr.gauge_unit,
+      quantity: wr.quantity || 1,
       status: wr.status
     })
   }

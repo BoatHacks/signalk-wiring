@@ -37,6 +37,13 @@ length, voltage, a circuit, or any current to check against gives a muted
 - The table value is for a cable with up to three current-carrying conductors.
   More conductors sharing a conduit (the only bundle the app knows about) derate
   it by the factors below. Earth and signal conductors are not counted.
+- A cable with a quantity above 1 is that many parallel runs of the same gauge
+  and length per conductor, sharing the current equally. Its ampacity is the
+  derated figure times the runs, and its resistance is divided by them. Every
+  run counts as a current-carrying conductor for derating, also outside a
+  conduit, since parallel runs usually lie together. One fuse or breaker is
+  taken to protect the whole set; fusing each run is not modelled, and neither
+  is a run that has failed.
 - A cable is checked alone. For voltage drop its return is taken as the same
   length and size (round trip is twice its length), including a cable that holds
   only the positive or only the negative conductor.

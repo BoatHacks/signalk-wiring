@@ -25,7 +25,7 @@ import { BatteriesTab } from './batteriesView.js'
 import { SolarTab } from './solarView.js'
 import { solarFieldVisible } from './solar.js'
 import { GaugeField } from './gaugeField.js'
-import { formatGauge } from './gauge.js'
+import { formatGauge, runCount } from './gauge.js'
 import { toast } from './canvasRemoval.js'
 import { UpdateHint } from './updateHint.js'
 import { cablesEndingOn, blockedText, purgeConfirmText, purgeFacts, purgeRecord } from './purge.js'
@@ -1487,6 +1487,7 @@ function CableForm ({ cable, prefill, devices, cables, circuits, onDevicesChange
         existingConductors: [],
         gauge: '',
         gaugeUnit: preferredGaugeUnit(settings.defaultGaugeUnit),
+        quantity: '',
         length: '',
         lengthUnit: settings.defaultLengthUnit,
         cableLabel: '',
@@ -1653,6 +1654,10 @@ function CableForm ({ cable, prefill, devices, cables, circuits, onDevicesChange
             onValue=${(v) => set('gauge', v)} onUnit=${(u) => set('gaugeUnit', u)} />
         </div>
       </div>
+      <label class="form-field"><span>Quantity</span>
+        <input type="number" min="1" max="99" step="1" placeholder="1" value=${values.quantity ?? ''} data-testid="cable-quantity" onInput=${(e) => set('quantity', e.target.value)} />
+        <small class="hint">Parallel runs of this gauge and length, for each conductor: 2 for a positive made of two cables.</small>
+      </label>
       <div class="form-field">
         <span>Length</span>
         <div class="row-actions">
@@ -1702,7 +1707,7 @@ function CableForm ({ cable, prefill, devices, cables, circuits, onDevicesChange
 // Change the same properties on several cables at once. Blank fields leave
 // each cable as it is; tags are added to each cable's own.
 function BulkCableForm ({ cables, deviceNameById, onDone, onCancel }) {
-  const [values, setValues] = useState({ gauge: '', gaugeUnit: '', length: '', lengthUnit: '', cableLabel: '', zoneId: '', clearZone: false })
+  const [values, setValues] = useState({ gauge: '', gaugeUnit: '', quantity: '', length: '', lengthUnit: '', cableLabel: '', zoneId: '', clearZone: false })
   const [tagsText, setTagsText] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -1741,6 +1746,9 @@ function BulkCableForm ({ cables, deviceNameById, onDone, onCancel }) {
             onValue=${(v) => set('gauge', v)} onUnit=${(u) => set('gaugeUnit', u)} />
         </div>
       </div>
+      <label class="form-field"><span>Quantity</span>
+        <input type="number" min="1" max="99" step="1" placeholder="(unchanged)" value=${values.quantity} onInput=${(e) => set('quantity', e.target.value)} />
+      </label>
       <div class="form-field">
         <span>Length</span>
         <div class="row-actions">
@@ -1833,7 +1841,7 @@ function CablesList () {
     to: (c) => deviceNameById.get(c.toDeviceId),
     cable: (c) => c.cableLabel,
     conduits: (c) => (c.conduitIds || []).map((id) => conduitNameById.get(id) || '').join(' > '),
-    gauge: (c) => cableAreaMm2(c.gauge, c.gaugeUnit),
+    gauge: (c) => { const area = cableAreaMm2(c.gauge, c.gaugeUnit); return area === null ? null : area * runCount(c.quantity) },
     length: (c) => lengthMetres(c.length, c.lengthUnit),
     zone: (c) => c.zone,
     checks: (c) => { const r = checks.get(c.id); return r ? VERDICT_RANK[r.verdict] : undefined },
@@ -1988,7 +1996,7 @@ function CablesList () {
                   <td>${(cable.conductors || []).length === 0 ? 'Positive' : cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] + (c.color ? ` (${c.color})` : '')).join(', ')}${cable.link ? html` <span class="badge link-badge" data-testid="link-badge">${cable.link}</span>` : ''}</td>
                   <td><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${protocolBadge(cable)}</td>
                   ${show('conduits') && html`<td>${(cable.conduitIds || []).map((id) => conduitNameById.get(id) || '?').join(' > ') || '-'}</td>`}
-                  ${show('gauge') && html`<td>${formatGauge(cable.gauge, cable.gaugeUnit)}</td>`}
+                  ${show('gauge') && html`<td>${formatGauge(cable.gauge, cable.gaugeUnit, cable.quantity)}</td>`}
                   ${show('length') && html`<td>${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>`}
                   ${show('zone') && html`<td>${cable.zone || '-'}${(cable.tags || []).length ? html`<div class="meta">${cable.tags.join(', ')}</div>` : ''}</td>`}
                   ${show('circuit') && html`<td>${here.length ? circuitNames(here) : '-'}</td>`}
@@ -2022,7 +2030,7 @@ function CablesList () {
           ${visible.map((cable) => {
             const here = circuitsOfCable(cable.id, circuits)
             const facts = [
-              cable.gauge ? formatGauge(cable.gauge, cable.gaugeUnit) : null,
+              cable.gauge || cable.quantity > 1 ? formatGauge(cable.gauge, cable.gaugeUnit, cable.quantity) : null,
               cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : null,
               cable.zone, (cable.tags || []).join(', ')
             ].filter(Boolean)
@@ -2155,7 +2163,7 @@ function CableDetail ({ cableId, onBack, onNotFound = () => {} }) {
             ['Conductors', (cable.conductors || []).length === 0 ? 'Positive' : cable.conductors.map((c) => CONDUCTOR_LABELS[c.conductor] + (c.color ? ` (${c.color})` : '')).join(', ')],
             ['Protocol', cable.protocol && protocolLabel(cable.protocol)],
             ['Link', cable.link],
-            ['Gauge', cable.gauge ? formatGauge(cable.gauge, cable.gaugeUnit) : 'not recorded'],
+            ['Gauge', cable.gauge || cable.quantity > 1 ? formatGauge(cable.gauge, cable.gaugeUnit, cable.quantity) : 'not recorded'],
             ['Length', cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : 'not recorded'],
             ['Conduits', (cable.conduitIds || []).length > 0 && html`${cable.conduitIds.map((id, i) => html`${i > 0 ? ' > ' : ''}${conduitById.has(id) ? html`<${RouteLink} tab="conduits" id=${id}>${conduitById.get(id).name}<//>` : '?'}`)}`],
             ['Circuit', here.length ? html`${here.map(({ circuit, via }, i) => html`<div key=${circuit.id}><${RouteLink} tab="circuits" id=${circuit.id}>${circuit.name}<//>: ${circuitFacts(circuit)}${via === 'return' ? ' (negative return)' : ''}</div>`)}` : 'not part of a circuit'],
@@ -2504,7 +2512,7 @@ function CircuitDetail ({ circuitId, onBack, onNotFound = () => {} }) {
                 <td><${DeviceLink} id=${c.toDeviceId} names=${deviceNameById} devices=${deviceById} /></td>
                 <td>${c.isReturn ? 'Negative return' : 'Feed'}</td>
                 <td><${RouteLink} tab="cables" id=${c.id}>${cableName(c, deviceNameById)}<//></td>
-                <td>${formatGauge(c.gauge, c.gaugeUnit)}</td>
+                <td>${formatGauge(c.gauge, c.gaugeUnit, c.quantity)}</td>
                 <td>${c.length ? `${c.length} ${c.lengthUnit || ''}` : '-'}</td>
               </tr>
             `)}
@@ -2959,7 +2967,7 @@ function DeviceDetail ({ deviceId, onBack, onNotFound = () => {} }) {
                 <tr key=${cable.id}>
                   <td data-label="Connects">${direction} <${DeviceLink} id=${otherId} names=${deviceNames} devices=${deviceById} /></td>
                   <td data-label="Cable"><${RouteLink} tab="cables" id=${cable.id}>${cable.cableLabel || 'Open'}<//>${cable.status === 'removed' ? html` <${StatusBadge} status="removed" />` : ''}</td>
-                  <td data-label="Gauge">${formatGauge(cable.gauge, cable.gaugeUnit)}</td>
+                  <td data-label="Gauge">${formatGauge(cable.gauge, cable.gaugeUnit, cable.quantity)}</td>
                   <td data-label="Length">${cable.length ? `${cable.length} ${cable.lengthUnit || ''}` : '-'}</td>
                   <td data-label="Check" class="check-cell"><${CheckBadges} result=${checks.get(cable.id)} onOpen=${(anchor) => setCheckOpen({ id: cable.id, anchor })} /></td>
                 </tr>

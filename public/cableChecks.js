@@ -11,7 +11,7 @@
 // be shown next to it.
 
 import { AMPACITY_A, ASSUMPTIONS, DERATING, awgAreaMm2 } from './cableAmpacity.js'
-import { normalizeUnit } from './gauge.js'
+import { normalizeUnit, runCount } from './gauge.js'
 import { isCriticalType } from './deviceTypes.js'
 import { busWattsOf } from './loadCalc.js'
 
@@ -40,9 +40,10 @@ export function isNonPower (cable) {
 }
 
 // Current-carrying conductors of a cable: positive, negative, AC line and
-// neutral. Earth and signal conductors carry no load current.
+// neutral, each times the parallel runs. Earth and signal conductors carry no
+// load current.
 export function powerConductorCount (cable) {
-  return conductorTypes(cable).filter((t) => POWER.has(t)).length
+  return conductorTypes(cable).filter((t) => POWER.has(t)).length * runCount(cable.quantity)
 }
 
 // How many current-carrying conductors the cable shares a bundle with: its own
@@ -191,13 +192,13 @@ export function chooseCurrent ({ measuredA, ratedA, ratingA }) {
 }
 
 // The ampacity checks, or the reasons they cannot be made.
-function ampacityCheck (table, factor, count, c) {
+function ampacityCheck (table, factor, count, runs, c) {
   const missing = []
   if (!table) missing.push('gauge')
   if (!c) missing.push('circuit')
   else if (c.ratingA === null && c.ratedA === null && c.measuredA === null) missing.push('fuse or breaker rating or rated load')
   if (missing.length > 0) return { verdict: 'cannot', missing }
-  const deratedA = table.baseA * factor
+  const deratedA = table.baseA * factor * runs
   // The load the cable is checked against: a known load, not the protection
   // rating used as a stand-in (that is check 1 already).
   const load = chooseCurrent({ measuredA: c.measuredA, ratedA: c.ratedA, ratingA: null })
@@ -210,6 +211,7 @@ function ampacityCheck (table, factor, count, c) {
     baseA: table.baseA,
     deratingFactor: factor,
     conductorCount: count,
+    runs,
     deratedA,
     protectionA: c.ratingA,
     loadA: load.amps,
@@ -218,7 +220,7 @@ function ampacityCheck (table, factor, count, c) {
   }
 }
 
-function dropCheck (table, lengthM, c, limits) {
+function dropCheck (table, lengthM, runs, c, limits) {
   const missing = []
   if (!table) missing.push('gauge')
   if (lengthM === null) missing.push('length')
@@ -231,7 +233,7 @@ function dropCheck (table, lengthM, c, limits) {
   const current = chooseCurrent(c)
   const roundTripM = lengthM * 2
   const rho = resistivity()
-  const resistanceOhm = rho * roundTripM / table.areaMm2
+  const resistanceOhm = rho * roundTripM / (table.areaMm2 * runs)
   const pf = c.ac ? c.powerFactor : 1
   const dropV = current.amps * resistanceOhm * pf
   const dropPercent = dropV / c.voltage * 100
@@ -242,6 +244,7 @@ function dropCheck (table, lengthM, c, limits) {
     lengthM,
     roundTripM,
     areaMm2: table.areaMm2,
+    runs,
     rhoOhmMm2PerM: rho,
     resistanceOhm,
     currentA: current.amps,
@@ -258,7 +261,7 @@ function dropCheck (table, lengthM, c, limits) {
 }
 
 // Checks one cable.
-//   cable: a wire run ({ id, gauge, gaugeUnit, length, lengthUnit, conductors, conduitIds })
+//   cable: a wire run ({ id, gauge, gaugeUnit, quantity, length, lengthUnit, conductors, conduitIds })
 //   ctx:   { circuits: the circuit inputs (see circuitInput) of the circuits
 //            the cable serves, count: current-carrying conductors in its
 //            bundle (bundleCount), limits: { critical, normal } in percent }
@@ -272,8 +275,9 @@ export function checkCable (cable, ctx = {}) {
   const factor = deratingFactor(count)
   const lengthM = lengthMetres(cable.length, cable.lengthUnit)
 
-  const ampacity = ampacityCheck(table, factor, count, c)
-  const drop = dropCheck(table, lengthM, c, limits)
+  const runs = runCount(cable.quantity)
+  const ampacity = ampacityCheck(table, factor, count, runs, c)
+  const drop = dropCheck(table, lengthM, runs, c, limits)
   const made = [ampacity, drop].filter((r) => r.verdict !== 'cannot')
 
   let verdict
@@ -448,7 +452,7 @@ export function explain (result) {
     if (a.verdict === 'cannot') lines.push(`Not checked: needs ${joinNeeds(a.missing)}.`)
     else {
       lines.push(`Table figure ${fmt(a.baseA)} A (our table, copper, 105 C insulation, 30 C ambient).`)
-      lines.push(`${a.conductorCount} current-carrying conductor${a.conductorCount === 1 ? '' : 's'} in the bundle: factor ${a.deratingFactor}, so ${fmt(a.deratedA)} A allowed.`)
+      lines.push(`${a.conductorCount} current-carrying conductor${a.conductorCount === 1 ? '' : 's'} in the bundle: factor ${a.deratingFactor}, so ${fmt(a.deratedA)} A allowed${a.runs > 1 ? ` over ${a.runs} parallel runs` : ''}.`)
       if (a.protectionA !== null) {
         lines.push(`Fuse or breaker: ${fmt(a.protectionA)} A (protection rating). ${a.issues.includes('protection') ? 'More than the cable can carry.' : 'Within what the cable can carry.'}`)
       }
@@ -463,7 +467,7 @@ export function explain (result) {
     const lines = []
     if (d.verdict === 'cannot') lines.push(`Not checked: needs ${joinNeeds(d.missing)}.`)
     else {
-      lines.push(`Length ${fmt(d.lengthM)} m, round trip ${fmt(d.roundTripM)} m (feed plus return), ${fmt(d.areaMm2)} mm2 copper at ${result.assumptions.operatingC} C: ${(d.resistanceOhm).toPrecision(3)} ohm.`)
+      lines.push(`Length ${fmt(d.lengthM)} m, round trip ${fmt(d.roundTripM)} m (feed plus return), ${d.runs > 1 ? `${d.runs} × ` : ''}${fmt(d.areaMm2)} mm2 copper at ${result.assumptions.operatingC} C: ${(d.resistanceOhm).toPrecision(3)} ohm.`)
       lines.push(`Current ${fmt(d.currentA)} A (${SOURCE_TEXT[d.currentSource]}).${d.ac ? ` AC, power factor ${d.powerFactor}.` : ''}`)
       lines.push(`Voltage ${fmt(d.voltageV)} V (nominal voltage of the circuit).`)
       lines.push(`Drop ${d.dropV.toFixed(2)} V, ${d.dropPercent.toFixed(1)} % of the voltage, against the ${d.limitKind} limit of ${d.limitPercent} %${d.limitKind === 'critical' ? ' (the circuit has a critical device)' : ''}.`)

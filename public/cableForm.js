@@ -175,6 +175,8 @@ export function buildCablePayload (values, { defaults = false } = {}) {
   if (values.tags !== undefined) out.tags = values.tags
   if (values.link !== undefined) out.link = values.link || null
   if (values.protocol !== undefined) out.protocol = values.protocol || null
+  // One run is stored as nothing, and clearing the field must reach the server.
+  if (values.quantity !== undefined) out.quantity = blank(values.quantity) || Number(values.quantity) === 1 ? null : Number(values.quantity)
 
   if (values.kind === 'custom') {
     out.conductors = values.existingConductors || []
@@ -223,6 +225,7 @@ export function cableToValues (cable) {
     existingConductors: conductors,
     gauge: cable.gauge ?? '',
     gaugeUnit: cable.gaugeUnit || '',
+    quantity: cable.quantity ?? '',
     length: cable.length ?? '',
     lengthUnit: cable.lengthUnit || '',
     cableLabel: cable.cableLabel || '',
@@ -271,6 +274,7 @@ export function buildBulkPayload (values, cable) {
   const out = {}
   if (!blank(values.gauge)) out.gauge = Number(values.gauge)
   if (!blank(values.gaugeUnit)) out.gaugeUnit = values.gaugeUnit
+  if (!blank(values.quantity)) out.quantity = Number(values.quantity)
   if (!blank(values.length)) out.length = Number(values.length)
   if (!blank(values.lengthUnit)) out.lengthUnit = values.lengthUnit
   if (!blank(values.cableLabel) && values.cableLabel.trim()) out.cableLabel = values.cableLabel.trim()

@@ -7,7 +7,7 @@ export function hiddenColumns (cables, { circuitsOf, resultOf }) {
   if (cables.length === 0) return new Set()
   const has = {
     conduits: (c) => (c.conduitIds || []).length > 0,
-    gauge: (c) => Boolean(c.gauge),
+    gauge: (c) => Boolean(c.gauge) || c.quantity > 1,
     length: (c) => Boolean(c.length),
     zone: (c) => Boolean(c.zone) || (c.tags || []).length > 0,
     circuit: (c) => circuitsOf(c).length > 0,
