@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-31
+
 ### Added
 
 - A cable has a Quantity for parallel runs of the same gauge and length, so
