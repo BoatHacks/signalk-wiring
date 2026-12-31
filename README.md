@@ -134,9 +134,12 @@ to someone else doesn't depend on the current owner being present.
   `environment.sun` or `environment.mode`.
 - **Batteries**: chemistry, purpose, capacity, make and model and install
   date, a link to the shunt or monitor, and SignalK paths. Cables between
-  batteries are series or parallel links, and the bank is worked out from them
+  batteries are series or parallel links, and batteries wired to the same bus
+  bars through fuses and switches count as parallel. The bank is worked out
+  from that, or set by hand with a bank name
   (layout like 2S2P, voltage, total and usable capacity, energy). A Batteries
-  tab shows each bank, what protects it, and with Live mode on its voltage,
+  tab shows each bank, what protects it, warns when cable lengths to the bus bar
+  differ, and with Live mode on its voltage,
   state of charge and the monitor's time remaining.
 - **Solar arrays**: panels carry Voc, Isc, Vmp, Imp and a Voc temperature
   coefficient, and cables between two solar panels are series or parallel links.

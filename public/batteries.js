@@ -69,9 +69,10 @@ function nameOf (device, id) {
   return (device && device.name) || id
 }
 
-// "Cabin battery" for a bank of one, else the names joined with " + ", capped
-// at three names and "+ N more".
+// The bank's own name, else "Cabin battery" for a bank of one, else the names
+// joined with " + ", capped at three names and "+ N more".
 export function bankTitle (bank, deviceById) {
+  if (bank.name) return bank.name
   const names = bank.batteryIds.map((id) => nameOf(deviceById.get(id), id))
   if (names.length <= TITLE_MAX_NAMES) return names.join(' + ') || 'Battery'
   return names.slice(0, TITLE_MAX_NAMES).join(' + ') + ` + ${names.length - TITLE_MAX_NAMES} more`
@@ -123,6 +124,7 @@ export function singleBatteryBanks (devices, banks) {
       if (fields.length) missing.push({ deviceId: d.id, fields })
       const complete = missing.length === 0
       return {
+        name: d.bankName || null,
         batteryIds: [d.id],
         cableIds: [],
         strings: [[d.id]],
@@ -152,7 +154,7 @@ export function allBanks (devices, banks) {
 // ---- Device form and page helpers (plan 0020, step 3) ----
 
 const BATTERY_KEYS = [
-  'chemistry', 'purpose', 'capacityAh', 'usablePercent', 'makeModel', 'installedOn', 'monitorDeviceId'
+  'chemistry', 'purpose', 'bankName', 'capacityAh', 'usablePercent', 'makeModel', 'installedOn', 'monitorDeviceId'
 ]
 const MONITOR_PATH_KEYS = ['voltagePath', 'currentPath', 'socPath', 'timeRemainingPath']
 const MONITOR_TYPE = /shunt|monitor|bms/i

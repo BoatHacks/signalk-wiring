@@ -103,7 +103,7 @@ export function BatteriesTab () {
   const cards = sorted(allBanks(devices, banks))
   return html`
     <div>
-      <p class="meta">One card per battery bank. Batteries joined by a link on a cable form a bank; a battery with no links is a bank of one.</p>
+      <p class="meta">One card per battery bank. A bank is formed by links between batteries, by wiring that joins them through fuses, switches or bus bars on both sides, or by a shared bank name.</p>
       ${!isStandalone() && html`<div class="battery-live">
         <button type="button" class=${liveOn ? 'active' : ''} data-testid="batteries-live" onClick=${() => setLiveOn((v) => !v)}>${liveOn ? 'Live: on' : 'Live'}</button>
         ${liveOn && html`<span class="meta live-status" data-testid="live-status">${live.error ? live.error : !live.live ? 'Loading…' : live.connected ? 'Connected to the SignalK stream.' : 'Connecting to the SignalK stream…'}</span>`}

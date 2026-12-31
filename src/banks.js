@@ -1,11 +1,13 @@
 'use strict'
 
-// Battery banks (plan 0020), derived from the storage devices and the cables
-// between them. Pure: no store, no clock. A cable between two storage devices
-// joins them; its link type says how: series (batteries in a string) or
-// parallel (strings side by side, the default for a cable with no link).
-// Only series strings in parallel can be reduced; anything else is reported
-// as a warning and gets no totals.
+// Battery banks (plans 0020 and 0059), derived from the storage devices and the
+// cables. Pure: no store, no clock. A cable between two storage devices joins
+// them; its link type says how: series (batteries in a string) or parallel
+// (strings side by side, the default for a cable with no link). Strings are
+// also in parallel when both their positive and their negative sides meet
+// through distribution devices (fuses, switches, bus bars, shunts), and when
+// they carry the same bank name. Only series strings in parallel can be
+// reduced; anything else is reported as a warning and gets no totals.
 
 const { deriveCircuits } = require('./circuits')
 const { reduceToStrings } = require('./seriesParallel')
@@ -23,24 +25,191 @@ function deriveBanks ({ devices = [], cables = [], circuits } = {}) {
     .sort((a, b) => byString(a.id, b.id))
   const circuitList = circuits || deriveCircuits({ devices, cables }).circuits
 
-  // Group the batteries that are joined by any link.
-  const parent = new Map([...live.keys()].map((id) => [id, id]))
-  const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x }
-  for (const c of links) {
-    const a = find(c.fromDeviceId); const b = find(c.toDeviceId)
-    if (a !== b) parent.set(b, a)
-  }
+  // Group the batteries that are joined by a link, then those in parallel
+  // without one.
+  const sets = unionFind(live.keys())
+  for (const c of links) sets.union(c.fromDeviceId, c.toDeviceId)
+  const implied = impliedParallels(devices, cables, live, links)
+  for (const c of implied) sets.union(c.fromDeviceId, c.toDeviceId)
+  const find = sets.find
   const groups = new Map()
   for (const id of [...live.keys()].sort(byString)) {
     const root = find(id)
-    if (!groups.has(root)) groups.set(root, { ids: [], cables: [] })
+    if (!groups.has(root)) groups.set(root, { ids: [], cables: [], implied: [] })
     groups.get(root).ids.push(id)
   }
   for (const c of links) groups.get(find(c.fromDeviceId)).cables.push(c)
+  for (const c of implied) groups.get(find(c.fromDeviceId)).implied.push(c)
 
   return [...groups.values()]
-    .map((g) => buildBank(g.ids, g.cables, live, circuitList, directProtectors(g.ids, cables, circuitList)))
+    .map((g) => {
+      const bank = buildBank(g, live, circuitList, directProtectors(g.ids, cables, circuitList))
+      const unequal = unequalLengths(bank.strings, g.cables, devices, cables, live)
+      if (unequal) bank.warnings.push(unequal)
+      return bank
+    })
     .sort((a, b) => byString(a.batteryIds[0], b.batteryIds[0]))
+}
+
+function unionFind (ids) {
+  const parent = new Map([...ids].map((id) => [id, id]))
+  const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x }
+  const union = (a, b) => {
+    const ra = find(a); const rb = find(b)
+    if (ra !== rb) parent.set(rb, ra)
+  }
+  return { find, union }
+}
+
+const nameKey = (d) => (typeof d.bankName === 'string' ? d.bankName.trim().toLowerCase() : '')
+
+const FEET_TO_M = 0.3048
+// A cable's length in metres, or null when none is recorded.
+function lengthMetres ({ length, lengthUnit }) {
+  const n = num(length)
+  if (n === null || n <= 0) return null
+  return String(lengthUnit || '').trim().toLowerCase() === 'ft' ? n * FEET_TO_M : n
+}
+const add = (a, b) => (a === null || b === null ? null : a + b)
+
+// The wiring of one conductor around the distribution devices: from a battery
+// or distribution device to the distribution devices a cable reaches. A
+// converter, load, source or another battery ends the walk.
+function conductorGraph (conductor, devices, cables, live) {
+  const passive = new Set(devices.filter((d) => d.status !== 'removed' && d.role === 'distribution').map((d) => d.id))
+  const next = new Map()
+  const edge = (from, to, metres) => {
+    if (!passive.has(to) || !(passive.has(from) || live.has(from))) return
+    if (!next.has(from)) next.set(from, [])
+    next.get(from).push({ to, metres })
+  }
+  for (const cable of [...cables].sort((a, b) => byString(a.id, b.id))) {
+    if (cable.status === 'removed') continue
+    const list = cable.conductors && cable.conductors.length > 0 ? cable.conductors : [{ conductor: 'positive' }]
+    for (const c of list) {
+      if (c.conductor !== conductor) continue
+      const from = c.fromDeviceId || cable.fromDeviceId
+      const to = c.toDeviceId || cable.toDeviceId
+      edge(from, to, lengthMetres(cable))
+      edge(to, from, lengthMetres(cable))
+    }
+  }
+  return next
+}
+
+// The distribution devices reached from any of the batteries, each with the
+// cables and the length in metres of the shortest way there (length null when
+// a cable on that way has none recorded).
+function reach (graph, batteryIds) {
+  const found = new Map()
+  let front = batteryIds.map((id) => ({ id, metres: 0 }))
+  for (let hops = 1; front.length > 0; hops++) {
+    const following = []
+    for (const at of front) {
+      for (const { to, metres } of graph.get(at.id) || []) {
+        if (found.has(to)) continue
+        const step = { id: to, hops, metres: add(at.metres, metres) }
+        found.set(to, step)
+        following.push(step)
+      }
+    }
+    front = following
+  }
+  return found
+}
+
+// The parallel joins that no battery-to-battery cable records, one per pair of
+// series strings:
+// - strings with the same bank name are one bank;
+// - strings without a name are in parallel when they have the same purpose and
+//   both their positive and negative sides meet. A shared negative alone is
+//   normal between separate banks.
+function impliedParallels (devices, cables, live, links) {
+  const sets = unionFind(live.keys())
+  for (const c of links) if (c.link === 'series') sets.union(c.fromDeviceId, c.toDeviceId)
+  const strings = new Map()
+  for (const id of [...live.keys()].sort(byString)) {
+    const root = sets.find(id)
+    if (!strings.has(root)) strings.set(root, [])
+    strings.get(root).push(id)
+  }
+  const positive = conductorGraph('positive', devices, cables, live)
+  const negative = conductorGraph('negative', devices, cables, live)
+  const units = [...strings.values()].map((ids) => ({
+    id: ids[0],
+    name: unique(ids.map((id) => nameKey(live.get(id))).filter(Boolean)).join('\n'),
+    purpose: unique(ids.map((id) => live.get(id).purpose).filter(Boolean)).join('\n'),
+    positive: reach(positive, ids),
+    negative: reach(negative, ids)
+  }))
+  const meet = (a, b) => [...a.keys()].some((x) => b.has(x))
+  const joins = []
+  for (let i = 0; i < units.length; i++) {
+    for (let j = i + 1; j < units.length; j++) {
+      const a = units[i]; const b = units[j]
+      const same = a.name || b.name
+        ? a.name === b.name
+        : a.purpose === b.purpose && meet(a.positive, b.positive) && meet(a.negative, b.negative)
+      if (same) joins.push({ fromDeviceId: a.id, toDeviceId: b.id, link: 'parallel' })
+    }
+  }
+  return joins
+}
+
+// The devices that can be where batteries meet: bus bars by type, and any
+// device where three or more cables of the conductor come together. A fuse or
+// switch on one battery's own way is neither.
+function meetingPoints (conductor, devices, cables) {
+  const points = new Set(devices.filter((d) => /bus ?bar/i.test(d.type || '')).map((d) => d.id))
+  const ends = new Map()
+  for (const cable of cables) {
+    if (cable.status === 'removed') continue
+    const list = cable.conductors && cable.conductors.length > 0 ? cable.conductors : [{ conductor: 'positive' }]
+    for (const c of list) {
+      if (c.conductor !== conductor) continue
+      for (const id of [c.fromDeviceId || cable.fromDeviceId, c.toDeviceId || cable.toDeviceId]) {
+        ends.set(id, (ends.get(id) || 0) + 1)
+      }
+    }
+  }
+  for (const [id, n] of ends) if (n >= 3) points.add(id)
+  return points
+}
+
+// Parallel strings share current evenly only when the cables to the bus bar are
+// equally long. Compared per string: the positive and the negative way to the
+// nearest meeting point all strings reach, plus its series links. A string with
+// a length missing is left out, and without a meeting point nothing is said.
+const LENGTH_TOLERANCE = 0.05
+function unequalLengths (strings, cables, devices, allCables, live) {
+  if (!strings || strings.length < 2) return null
+  const totals = strings.map((ids) => {
+    const members = new Set(ids)
+    return cables
+      .filter((c) => c.link === 'series' && members.has(c.fromDeviceId))
+      .reduce((total, c) => add(total, lengthMetres(c)), 0)
+  })
+  const names = new Map(devices.map((d) => [d.id, d.name || d.id]))
+  for (const conductor of ['positive', 'negative']) {
+    const graph = conductorGraph(conductor, devices, allCables, live)
+    const ways = strings.map((ids) => reach(graph, ids))
+    const points = meetingPoints(conductor, devices, allCables)
+    const common = [...ways[0].keys()].filter((id) => points.has(id) && ways.every((w) => w.has(id)))
+    if (common.length === 0) return null
+    const hops = (id) => ways.reduce((total, w) => total + w.get(id).hops, 0)
+    common.sort((a, b) => hops(a) - hops(b) || byString(a, b))
+    ways.forEach((w, i) => { totals[i] = add(totals[i], w.get(common[0]).metres) })
+  }
+  const known = totals.map((metres, i) => ({ metres, ids: strings[i] })).filter((t) => t.metres !== null)
+  if (known.length < 2) return null
+  const lengths = known.map((t) => t.metres)
+  const longest = Math.max(...lengths)
+  if (longest - Math.min(...lengths) <= longest * LENGTH_TOLERANCE) return null
+  const list = known.map((t) => `${t.ids.map((id) => names.get(id)).join(' + ')} ${Math.round(t.metres * 100) / 100} m`)
+  return {
+    code: 'unequal-cable-lengths',
+    message: `Cable lengths to the bus bar differ (positive and negative together): ${list.join(', ')}. Parallel batteries share current evenly only when these match.`
+  }
 }
 
 // The fuses and breakers that sit on a bank's own output: walking back from the
@@ -80,10 +249,10 @@ function directProtectors (ids, cables, circuitList) {
   return direct
 }
 
-function buildBank (ids, cables, live, circuitList, direct) {
+function buildBank ({ ids, cables, implied }, live, circuitList, direct) {
   const members = ids.map((id) => live.get(id))
   const warnings = []
-  const strings = reduceToStrings(ids, cables)
+  const strings = reduceToStrings(ids, [...cables, ...implied])
   const idSet = new Set(ids)
 
   const chemistries = unique(members.map((d) => d.chemistry).filter(Boolean))
@@ -111,7 +280,14 @@ function buildBank (ids, cables, live, circuitList, direct) {
     if (fields.length) missing.push({ deviceId: d.id, fields })
   }
 
+  // Only a link can put differently named batteries in one bank.
+  const names = new Map(members.filter(nameKey).map((d) => [nameKey(d), d.bankName.trim()]))
+  if (names.size > 1) {
+    warnings.push({ code: 'bank-names-differ', message: `Linked batteries have different bank names: ${[...names.values()].sort(byString).join(', ')}.` })
+  }
+
   const bank = {
+    name: names.size === 1 ? [...names.values()][0] : null,
     batteryIds: ids,
     cableIds: cables.map((c) => c.id).sort(byString),
     strings: strings || [],

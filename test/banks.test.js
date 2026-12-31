@@ -204,3 +204,141 @@ test('the store serves the richer banks, including a series link written through
   assert.deepEqual(banks.find((x) => x.batteryIds[0] === lone.id).strings, [[lone.id]])
   store.close()
 })
+
+// Plan 0059: parallel batteries wired through fuses, switches and bus bars.
+const passive = (id) => ({ id, name: id, role: 'distribution', status: 'active' })
+const wire = (from, to, conductor = 'positive') => ({ id: `w${String(++n).padStart(3, '0')}`, fromDeviceId: from, toDeviceId: to, status: 'active', conductors: [{ conductor }] })
+// Each battery: fuse and switch to the positive bus bar, negative straight to the negative one.
+const onBusBars = (ids, pos = 'pos', neg = 'neg') => ({
+  devices: ids.flatMap((id) => [passive(`fuse-${id}`), passive(`switch-${id}`)]),
+  cables: ids.flatMap((id) => [wire(id, `fuse-${id}`), wire(`fuse-${id}`, `switch-${id}`), wire(`switch-${id}`, pos), wire(id, neg, 'negative')])
+})
+const boat = (batteries, ...wirings) => ({
+  devices: [...batteries, ...['pos', 'neg', 'pos2'].map((id) => ({ ...passive(id), type: 'Bus bar' })), ...wirings.flatMap((w) => w.devices)],
+  cables: wirings.flatMap((w) => w.cables)
+})
+
+test('batteries on bus bars through fuses and switches are one parallel bank', () => {
+  const ids = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7']
+  const banks = deriveBanks(boat(ids.map((id) => batt(id)), onBusBars(ids)))
+  assert.equal(banks.length, 1)
+  assert.equal(banks[0].layout.label, '1S7P')
+  assert.equal(banks[0].capacityAh, 700)
+  assert.deepEqual(banks[0].cableIds, [])
+  assert.deepEqual(banks[0].warnings, [])
+})
+
+test('a shared negative bus bar alone does not join banks', () => {
+  const banks = deriveBanks(boat([batt('a'), batt('b')], onBusBars(['a']), onBusBars(['b'], 'pos2')))
+  assert.equal(banks.length, 2)
+})
+
+test('a crossover switch does not join banks of different purpose', () => {
+  const data = boat([batt('a', { purpose: 'house' }), batt('b', { purpose: 'starter' })], onBusBars(['a']), onBusBars(['b'], 'pos2'))
+  data.cables.push(wire('pos', 'pos2'))
+  assert.equal(deriveBanks(data).length, 2)
+})
+
+test('a bank name keeps a battery apart from the wiring around it', () => {
+  const data = boat([batt('a'), batt('b'), batt('s', { bankName: 'Starter' })], onBusBars(['a', 'b', 's']))
+  const banks = deriveBanks(data)
+  assert.deepEqual(banks.map((b) => [b.name, b.batteryIds]), [[null, ['a', 'b']], ['Starter', ['s']]])
+})
+
+test('the same bank name joins batteries with no wiring recorded', () => {
+  const [bank, ...rest] = deriveBanks({ devices: [batt('a', { bankName: 'House' }), batt('b', { bankName: ' house ' })], cables: [] })
+  assert.equal(rest.length, 0)
+  assert.equal(bank.layout.label, '1S2P')
+})
+
+test('linked batteries with different bank names stay together with a warning', () => {
+  const [bank] = deriveBanks({ devices: [batt('a', { bankName: 'One' }), batt('b', { bankName: 'Two' })], cables: [link('a', 'b', 'parallel')] })
+  assert.equal(bank.name, null)
+  assert.ok(codes(bank).includes('bank-names-differ'))
+})
+
+test('series strings joined at the bus bars make 2S2P', () => {
+  const devices = ['a1', 'a2', 'b1', 'b2'].map((id) => batt(id))
+  const data = boat(devices)
+  data.cables = [link('a1', 'a2', 'series'), link('b1', 'b2', 'series'),
+    wire('a2', 'pos'), wire('b2', 'pos'), wire('a1', 'neg', 'negative'), wire('b1', 'neg', 'negative')]
+  const banks = deriveBanks(data)
+  assert.equal(banks.length, 1)
+  assert.equal(banks[0].layout.label, '2S2P')
+  assert.equal(banks[0].voltage, 24)
+})
+
+test('the store keeps the bank name and the derivation uses it', () => {
+  const store = new Store(':memory:')
+  const a = store.create('device', { name: 'a', role: 'storage', bank_name: ' House ' })
+  store.create('device', { name: 'b', role: 'storage', bank_name: 'house' })
+  assert.equal(store.get('device', a.id).bank_name, 'House')
+  const banks = store.deriveAll().banks
+  assert.equal(banks.length, 1)
+  assert.equal(banks[0].batteryIds.length, 2)
+})
+
+const warned = (data) => deriveBanks(data)[0].warnings.find((w) => w.code === 'unequal-cable-lengths')
+// Sets the length of every cable that starts at one of the batteries.
+const lengths = (data, byBattery, lengthUnit = 'm') => {
+  for (const c of data.cables) if (c.fromDeviceId in byBattery) Object.assign(c, { length: byBattery[c.fromDeviceId], lengthUnit })
+  return data
+}
+// Two batteries on the bus bars, every other cable 1 m.
+const pair = () => {
+  const data = boat([batt('a'), batt('b')], onBusBars(['a', 'b']))
+  for (const c of data.cables) Object.assign(c, { length: 1, lengthUnit: 'm' })
+  return data
+}
+
+test('unequal cable lengths to the bus bar give a warning naming them', () => {
+  const warning = warned(lengths(pair(), { b: 2 }))
+  assert.match(warning.message, /a 4 m, b 6 m/)
+})
+
+test('equal or nearly equal lengths give no warning', () => {
+  assert.equal(warned(pair()), undefined)
+  assert.equal(warned(lengths(pair(), { b: 1.05 })), undefined)
+})
+
+test('a longer positive made up by a shorter negative gives no warning', () => {
+  const data = pair()
+  for (const c of data.cables) {
+    if (c.fromDeviceId !== 'b') continue
+    c.length = c.conductors[0].conductor === 'positive' ? 1.5 : 0.5
+  }
+  assert.equal(warned(data), undefined)
+})
+
+test('a missing length gives no warning rather than a guess', () => {
+  const data = lengths(pair(), { b: 2 })
+  delete data.cables.find((c) => c.fromDeviceId === 'fuse-a').length
+  assert.equal(warned(data), undefined)
+})
+
+test('feet and metres compare as lengths', () => {
+  const data = lengths(pair(), { b: 3.281 }, 'ft')
+  assert.equal(warned(data), undefined)
+})
+
+test('the store passes cable lengths to the derivation', () => {
+  const store = new Store(':memory:')
+  const make = (name, role) => store.create('device', { name, role }).id
+  const [a, b] = ['a', 'b'].map((x) => make(x, 'storage'))
+  const [pos, neg] = ['pos', 'neg'].map((name) => store.create('device', { name, type: 'Bus bar', role: 'distribution' }).id)
+  for (const [battery, length] of [[a, 1], [b, 3]]) {
+    for (const [bus, conductor] of [[pos, 'positive'], [neg, 'negative']]) {
+      store.create('wireRun', { from_device_id: battery, to_device_id: bus, length, length_unit: 'm', conductors: [{ conductor }] })
+    }
+  }
+  const [bank] = store.deriveAll().banks
+  assert.ok(bank.warnings.some((w) => w.code === 'unequal-cable-lengths'))
+})
+
+test('batteries with their own fuses and no bus bar type: the branch point is where they meet', () => {
+  const data = lengths(pair(), { b: 2 })
+  data.devices = data.devices.map((d) => ({ ...d, type: undefined }))
+  data.devices.push(passive('load-pos'), passive('load-neg'))
+  data.cables.push(wire('pos', 'load-pos'), wire('neg', 'load-neg', 'negative'))
+  assert.match(warned(data).message, /a 4 m, b 6 m/)
+})

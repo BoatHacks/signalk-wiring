@@ -242,18 +242,22 @@ them.
   12 V battery (12 V for the lead-acid kinds, 12.8 V for LiFePO4) and a usable
   fraction (0.5 for flooded, AGM and gel, 0.8 for the lithium kinds), which stay
   editable. A battery with no path of its own uses its monitor's.
-- **Bank** (derived, never stored): batteries joined by cables form a bank. A
-  series link joins batteries into a string and parallel links join strings. A
+- **Bank** (derived, never stored): a series link joins batteries into a string,
+  and strings are in parallel when a parallel link joins them, when they carry
+  the same `bankName`, or when both their positive and negative sides meet
+  through distribution devices (fuses, switches, bus bars, shunts). The wiring
+  alone never joins a named battery or strings of different purpose. A
   bank has its `strings`, a layout such as 2S2P (when all strings are equally
   long), a voltage (the sum along a string), a total capacity (the sum over
   strings of the smallest capacity in each string), a usable capacity (with the
   lowest usable fraction in the bank), energy in Wh, its chemistries, monitors
   and the protectors of the circuits it feeds, and warnings (uneven strings,
   strings that differ in voltage, mixed chemistries, a parallel link between
-  different voltages, a network that cannot be reduced to series strings in
+  different voltages, linked batteries with different bank names, cable lengths
+  to the bus bar (positive and negative together) that differ by more than 5 %, a network that cannot be reduced to series strings in
   parallel). A missing capacity or voltage makes the bank incomplete and says
-  what is missing; no number is ever made up. A battery with no links is a bank
-  of one.
+  what is missing; no number is ever made up. A battery that nothing joins
+  is a bank of one.
 - **Device**
   - `id`, `name`, `type` (free text, e.g. "bilge pump", "solar"), `iconAttachmentId`
     (optional: one of the device's own JPEG, PNG or WebP attachments, used as

@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- A battery can carry a Bank name: batteries with the same name are one bank.
+- A warning when the cable lengths from parallel batteries to the bus bar
+  differ by more than 5 % (issue #51).
+
+### Changed
+
+- Batteries wired through their own fuses or switches to the same positive and
+  negative bus bars now form one bank (issue #51). Give a battery a Purpose or
+  a Bank name to keep it apart, for example a starter battery behind an
+  emergency crossover switch.
+
 ## [0.9.10] - 2026-12-24
 
 ### Fixed

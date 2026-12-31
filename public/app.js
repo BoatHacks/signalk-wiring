@@ -975,6 +975,14 @@ const DEVICE_FIELDS = [
     showWhen: (values) => batteryFieldVisible('purpose', values)
   },
   {
+    key: 'bankName', section: 'electrical',
+    label: 'Bank',
+    type: 'text',
+    showWhen: (values) => batteryFieldVisible('bankName', values),
+    hint: 'Only needed when the wiring does not show the bank.',
+    help: 'Batteries with the same bank name are one bank. Left empty, batteries are grouped by their links, and by wiring that joins both their positive and negative sides through fuses, switches or bus bars.'
+  },
+  {
     key: 'capacityAh', section: 'electrical',
     label: 'Capacity (Ah)',
     type: 'number',
@@ -2690,7 +2698,7 @@ function BatteryDetails ({ device, deviceNames }) {
   const bank = banks && bankOfBattery(banks, device.id)
   const bankLines = describeBank(bank)
   const hasDetails = device.chemistry || device.purpose || device.capacityAh != null || device.usableFraction != null ||
-    device.makeModel || device.installedOn
+    device.makeModel || device.installedOn || device.bankName
   if (!isBattery && paths.length === 0) return null
   return html`
     <div class="battery-details" data-testid="battery-details">
@@ -2704,6 +2712,7 @@ function BatteryDetails ({ device, deviceNames }) {
           ].filter(Boolean).join(', ')}
         </div>
       `}
+      ${device.bankName && html`<div class="meta">Bank: ${device.bankName}</div>`}
       ${device.makeModel && html`<div class="meta">Make and model: ${device.makeModel}</div>`}
       ${device.installedOn && html`<div class="meta">Installed on ${device.installedOn}${age ? ` (${age})` : ''}</div>`}
       ${device.monitorDeviceId && html`
